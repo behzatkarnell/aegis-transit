@@ -1,0 +1,75 @@
+# ==============================================================================
+# AegisTransit Multi-Stage Rust Builder Dockerfile
+# ==============================================================================
+FROM rust:1.83-bookworm AS builder
+
+WORKDIR /app
+
+# Install build dependencies (openssl, pkg-config, build-essential, lld for fast linking)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    pkg-config \
+    libssl-dev \
+    build-essential \
+    lld \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy workspace manifest and lockfile if present
+COPY Cargo.toml Cargo.lock* ./
+
+# Copy all crate manifests to enable dependency caching
+COPY crates/aegis-types/Cargo.toml crates/aegis-types/
+COPY crates/aegis-crypto/Cargo.toml crates/aegis-crypto/
+COPY crates/aegis-erasure/Cargo.toml crates/aegis-erasure/
+COPY crates/aegis-net/Cargo.toml crates/aegis-net/
+COPY crates/aegis-relay/Cargo.toml crates/aegis-relay/
+COPY crates/aegis-ledger/Cargo.toml crates/aegis-ledger/
+COPY crates/aegis-zk/Cargo.toml crates/aegis-zk/
+COPY crates/aegis-cli/Cargo.toml crates/aegis-cli/
+
+# Create dummy source files for dependency pre-building caching
+RUN mkdir -p crates/aegis-types/src crates/aegis-crypto/src crates/aegis-erasure/src \
+             crates/aegis-net/src crates/aegis-relay/src crates/aegis-ledger/src \
+             crates/aegis-zk/src crates/aegis-cli/src \
+    && echo "fn main() {}" > crates/aegis-cli/src/main.rs \
+    && echo "" > crates/aegis-types/src/lib.rs \
+    && echo "" > crates/aegis-crypto/src/lib.rs \
+    && echo "" > crates/aegis-erasure/src/lib.rs \
+    && echo "" > crates/aegis-net/src/lib.rs \
+    && echo "" > crates/aegis-relay/src/lib.rs \
+    && echo "" > crates/aegis-ledger/src/lib.rs \
+    && echo "" > crates/aegis-zk/src/lib.rs
+
+# Pre-build dependencies
+RUN cargo build --release -p aegis-cli
+
+# Copy actual source code
+COPY crates/ crates/
+COPY tests/ tests/
+
+# Touch main.rs to invalidate dummy build and build actual binary
+RUN touch crates/aegis-cli/src/main.rs && cargo build --release -p aegis-cli
+
+# ==============================================================================
+# Runtime Stage
+# ==============================================================================
+FROM debian:bookworm-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    libssl3 \
+    curl \
+    iputils-ping \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Copy compiled aegis binary from builder stage
+COPY --from=builder /app/target/release/aegis /usr/local/bin/aegis
+
+# Create required directories for ephemeral storage and state
+RUN mkdir -p /ephemeral /data /config
+
+EXPOSE 7070 9001 9002 9003 9004 9005 9006 9100
+
+ENTRYPOINT ["/usr/local/bin/aegis"]
+CMD ["ledger", "start", "--listen", "0.0.0.0:9100"]

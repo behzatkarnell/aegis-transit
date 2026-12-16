@@ -1,0 +1,229 @@
+version: '3.8'
+
+networks:
+  aegis-zero-trust-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+
+volumes:
+  bft_ledger_data:
+  anvil_state:
+  relay1_ephemeral:
+  relay2_ephemeral:
+  relay3_ephemeral:
+  relay4_ephemeral:
+  relay5_ephemeral:
+  relay6_ephemeral:
+
+services:
+  # ============================================================================
+  # 1. BFT Ledger (Consensus & Slashing Settlement Plane)
+  # ============================================================================
+  bft-ledger:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.rust
+    container_name: aegis-bft-ledger
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.10
+    ports:
+      - "9100:9100"
+    command: ["ledger", "start", "--nodes", "4", "--listen", "0.0.0.0:9100"]
+    volumes:
+      - bft_ledger_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9100/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================================
+  # 2. Anvil EVM L2 Settlement (Mode B Smart Contract Settlement)
+  # ============================================================================
+  anvil-evm:
+    image: ghcr.io/foundry-rs/foundry:latest
+    container_name: aegis-anvil-evm
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.20
+    ports:
+      - "8545:8545"
+    command: ["anvil", "--host", "0.0.0.0", "--port", "8545", "--chain-id", "31337", "--block-time", "1"]
+    volumes:
+      - anvil_state:/root/.foundry
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8545"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ============================================================================
+  # 3. 6 Blind Ephemeral Relays (Reed-Solomon Mailbox Nodes)
+  # ============================================================================
+  relay-1:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.rust
+    container_name: aegis-relay-1
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.31
+    ports:
+      - "9001:9001"
+    command: ["relay", "start", "--listen", "0.0.0.0:9001", "--storage-dir", "/ephemeral/relay1", "--max-gb", "2"]
+    volumes:
+      - relay1_ephemeral:/ephemeral/relay1
+    tmpfs:
+      - /ephemeral/relay1:size=512M,mode=1777
+    restart: unless-stopped
+
+  relay-2:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.rust
+    container_name: aegis-relay-2
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.32
+    ports:
+      - "9002:9002"
+    command: ["relay", "start", "--listen", "0.0.0.0:9002", "--storage-dir", "/ephemeral/relay2", "--max-gb", "2"]
+    volumes:
+      - relay2_ephemeral:/ephemeral/relay2
+    tmpfs:
+      - /ephemeral/relay2:size=512M,mode=1777
+    restart: unless-stopped
+
+  relay-3:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.rust
+    container_name: aegis-relay-3
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.33
+    ports:
+      - "9003:9003"
+    command: ["relay", "start", "--listen", "0.0.0.0:9003", "--storage-dir", "/ephemeral/relay3", "--max-gb", "2"]
+    volumes:
+      - relay3_ephemeral:/ephemeral/relay3
+    tmpfs:
+      - /ephemeral/relay3:size=512M,mode=1777
+    restart: unless-stopped
+
+  relay-4:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.rust
+    container_name: aegis-relay-4
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.34
+    ports:
+      - "9004:9004"
+    command: ["relay", "start", "--listen", "0.0.0.0:9004", "--storage-dir", "/ephemeral/relay4", "--max-gb", "2"]
+    volumes:
+      - relay4_ephemeral:/ephemeral/relay4
+    tmpfs:
+      - /ephemeral/relay4:size=512M,mode=1777
+    restart: unless-stopped
+
+  relay-5:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.rust
+    container_name: aegis-relay-5
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.35
+    ports:
+      - "9005:9005"
+    command: ["relay", "start", "--listen", "0.0.0.0:9005", "--storage-dir", "/ephemeral/relay5", "--max-gb", "2"]
+    volumes:
+      - relay5_ephemeral:/ephemeral/relay5
+    tmpfs:
+      - /ephemeral/relay5:size=512M,mode=1777
+    restart: unless-stopped
+
+  relay-6:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.rust
+    container_name: aegis-relay-6
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.36
+    ports:
+      - "9006:9006"
+    command: ["relay", "start", "--listen", "0.0.0.0:9006", "--storage-dir", "/ephemeral/relay6", "--max-gb", "2"]
+    volumes:
+      - relay6_ephemeral:/ephemeral/relay6
+    tmpfs:
+      - /ephemeral/relay6:size=512M,mode=1777
+    restart: unless-stopped
+
+  # ============================================================================
+  # 4. Sender & Receiver Nodes (Verifiable P2P Transfer Simulation)
+  # ============================================================================
+  sender-node:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.rust
+    container_name: aegis-sender-node
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.40
+    command: ["daemon", "--role", "sender", "--ledger-rpc", "http://172.28.0.10:9100"]
+    depends_on:
+      - bft-ledger
+    restart: unless-stopped
+
+  receiver-node:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.rust
+    container_name: aegis-receiver-node
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.50
+    command: ["daemon", "--role", "receiver", "--ledger-rpc", "http://172.28.0.10:9100"]
+    depends_on:
+      - bft-ledger
+    restart: unless-stopped
+
+  # ============================================================================
+  # 5. Dashboard API & Web UI
+  # ============================================================================
+  aegis-dashboard-api:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.rust
+    container_name: aegis-dashboard-api
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.60
+    ports:
+      - "7070:7070"
+    command: ["dashboard", "--listen", "0.0.0.0:7070", "--ledger-rpc", "http://172.28.0.10:9100"]
+    depends_on:
+      - bft-ledger
+    restart: unless-stopped
+
+  aegis-web:
+    build:
+      context: ../..
+      dockerfile: deploy/sim-cluster/Dockerfile.dashboard
+    container_name: aegis-web
+    networks:
+      aegis-zero-trust-net:
+        ipv4_address: 172.28.0.70
+    ports:
+      - "5173:80"
+    depends_on:
+      - aegis-dashboard-api
+    restart: unless-stopped

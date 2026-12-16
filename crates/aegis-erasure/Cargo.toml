@@ -1,0 +1,17 @@
+[package]
+name = "aegis-erasure"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aegis-types.workspace = true
+aegis-crypto.workspace = true
+reed-solomon-erasure.workspace = true
+blake3.workspace = true
+ed25519-dalek.workspace = true
+rand.workspace = true
+rand_core.workspace = true
+serde.workspace = true
+bincode.workspace = true
+zeroize.workspace = true
