@@ -1,24 +1,12 @@
-# Rust build outputs
 /target/
-**/*.rs.bk
-
-# Frontend dependencies & build outputs
+**/target/
 apps/aegis-dashboard/node_modules/
 apps/aegis-dashboard/dist/
-apps/aegis-dashboard/.vite/
-
-# Foundry cache (keep compiled AegisEscrowFairSwap.json artifact for revm tests)
 contracts/cache/
-contracts/broadcast/
-
-# Ephemeral runtime & local profile secrets
-*.zkp
-*.offer.json
-*.vault.json
-sender.json
-receiver.json
-.env
-.env.*
+contracts/out_solc/
 *.log
 .DS_Store
 Thumbs.db
+*.zkp
+*.env
+.env.*
