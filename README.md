@@ -137,14 +137,8 @@ cargo test --workspace
 4. **Buyer Griefing Pre-Receipt Protection:** Pre-receipt ZK proofs prevent buyers from withholding decryption acknowledgments after retrieving shards.
 5. **Relay Blindness & Cryptographic Zeroize:** Relays are strictly blind (`Blind Relay`), inspecting only encrypted payloads. Upon verified delivery, `PurgeToken` triggers secure memory zeroization.
 6. **Bandwidth Voucher Replay Protection:** Cryptographic vouchers incorporate strict nonces and temporal bounds to prevent replay attacks across relay nodes.
-
-1. [Türkçe Dokümantasyon](#türkçe-dokümantasyon)
-   - [1. Yönetici Vizyonu: Neden Geçici ve Doğrulanabilir P2P Transit?](#1-yönetici-vizyonu-neden-geçici-ve-doğrulanabilir-p2p-transit)
-   - [2. Sistem Mimarisi ve Akış Diyagramları](#2-sistem-mimarisi-ve-akış-diyagramları)
-   - [3. CLI Referansı ve Komut Kılavuzu](#3-cli-referansı-ve-komut-kılavuzu)
-   - [4. Adım Adım Kurulum, Test ve Hızlı Başlangıç](#4-adım-adım-kurulum-test-ve-hızlı-başlangıç)
-   - [5. Güvenlik ve Tehdit Modeli Raporu](#5-güvenlik-ve-tehdit-modeli-raporu)
-2. [English Documentation](#english-documentation)
+7. 
+1. [English Documentation](#english-documentation)
    - [1. Executive Vision: Why Ephemeral Verifiable P2P Transit?](#1-executive-vision-why-ephemeral-verifiable-p2p-transit)
    - [2. System Architecture & Flow Diagrams](#2-system-architecture--flow-diagrams)
    - [3. CLI Reference & Command Guide](#3-cli-reference--command-guide)
@@ -284,6 +278,15 @@ cargo test --workspace
 4. **Alıcı Griefing Koruması:** Ön-makbuz (Pre-Receipt) mekanizması ile alıcının anahtarı alıp ödemeyi reddetmesi engellenir.
 5. **Röle Körlüğü ve Kriptografik Zeroize:** Röleler verinin içeriğini asla göremez (`Blind Relay`). Teslimat sonrasında `PurgeToken` ile bellek güvenli bir şekilde sıfırlanır.
 6. **Bandwidth Voucher Replay Koruması:** Voucher'lar nonce ve zamanaşımı imzalarıyla korunur, yeniden oynatma (replay) saldırıları imkansızdır.
+
+
+
+2. [Türkçe Dokümantasyon](#türkçe-dokümantasyon)
+   - [1. Yönetici Vizyonu: Neden Geçici ve Doğrulanabilir P2P Transit?](#1-yönetici-vizyonu-neden-geçici-ve-doğrulanabilir-p2p-transit)
+   - [2. Sistem Mimarisi ve Akış Diyagramları](#2-sistem-mimarisi-ve-akış-diyagramları)
+   - [3. CLI Referansı ve Komut Kılavuzu](#3-cli-referansı-ve-komut-kılavuzu)
+   - [4. Adım Adım Kurulum, Test ve Hızlı Başlangıç](#4-adım-adım-kurulum-test-ve-hızlı-başlangıç)
+   - [5. Güvenlik ve Tehdit Modeli Raporu](#5-güvenlik-ve-tehdit-modeli-raporu)
 
 ---
 ---
