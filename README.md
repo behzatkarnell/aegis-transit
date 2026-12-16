@@ -5,7 +5,23 @@
 
 ---
 
-## Table of Contents 
+## Table of Contents
+
+1. [English Documentation](#english-documentation)
+   - [1. Executive Vision: Why Ephemeral Verifiable P2P Transit?](#1-executive-vision-why-ephemeral-verifiable-p2p-transit)
+   - [2. System Architecture & Flow Diagrams](#2-system-architecture--flow-diagrams)
+   - [3. CLI Reference & Command Guide](#3-cli-reference--command-guide)
+   - [4. Step-by-Step Build, Test & Quickstart](#4-step-by-step-build-test--quickstart)
+   - [5. Security & Threat Model Report](#5-security--threat-model-report)
+2. [Türkçe Dokümantasyon](#türkçe-dokümantasyon)
+   - [1. Yönetici Vizyonu: Neden Geçici ve Doğrulanabilir P2P Transit?](#1-yönetici-vizyonu-neden-geçici-ve-doğrulanabilir-p2p-transit)
+   - [2. Sistem Mimarisi ve Akış Diyagramları](#2-sistem-mimarisi-ve-akış-diyagramları)
+   - [3. CLI Referansı ve Komut Kılavuzu](#3-cli-referansı-ve-komut-kılavuzu)
+   - [4. Adım Adım Kurulum, Test ve Hızlı Başlangıç](#4-adım-adım-kurulum-test-ve-hızlı-başlangıç)
+   - [5. Güvenlik ve Tehdit Modeli Raporu](#5-güvenlik-ve-tehdit-modeli-raporu)
+
+---
+
 # English Documentation
 
 ## 1. Executive Vision: Why Ephemeral Verifiable P2P Transit?
@@ -137,13 +153,6 @@ cargo test --workspace
 4. **Buyer Griefing Pre-Receipt Protection:** Pre-receipt ZK proofs prevent buyers from withholding decryption acknowledgments after retrieving shards.
 5. **Relay Blindness & Cryptographic Zeroize:** Relays are strictly blind (`Blind Relay`), inspecting only encrypted payloads. Upon verified delivery, `PurgeToken` triggers secure memory zeroization.
 6. **Bandwidth Voucher Replay Protection:** Cryptographic vouchers incorporate strict nonces and temporal bounds to prevent replay attacks across relay nodes.
-7. 
-1. [English Documentation](#english-documentation)
-   - [1. Executive Vision: Why Ephemeral Verifiable P2P Transit?](#1-executive-vision-why-ephemeral-verifiable-p2p-transit)
-   - [2. System Architecture & Flow Diagrams](#2-system-architecture--flow-diagrams)
-   - [3. CLI Reference & Command Guide](#3-cli-reference--command-guide)
-   - [4. Step-by-Step Build, Test & Quickstart](#4-step-by-step-build-test--quickstart)
-   - [5. Security & Threat Model Report](#5-security--threat-model-report)
 
 ---
 
@@ -156,7 +165,7 @@ Modern kurumsal ve sıfır-güven (zero-trust) ağlarında, geleneksel bulut dep
 - **Kriptografik Zafiyetler (Harvest-Now-Decrypt-Later):** Geleneksel anahtar değişim algoritmaları, gelecekteki kuantum bilgisayarlar tarafından çözülme riski taşır.
 - **Satıcı ve Alıcı Anlaşmazlıkları (FairSwap Dilemma):** Veriyi göndermeden ödeme yapmama veya ödeme almadan veriyi teslim etme riski, güvenilir aracıları zorunlu kılar.
 
-**AegisTransit**, Control Plane (Kontrol Düzlemi - BFT Lider ve Akıllı Sözleşmeler) ile Data Plane (Veri Düzlemi - Kör Ephemeral Röleler ve P2P) tamamen birbirinden ayrılarak bu sorunları kökten çözer. Veriler disk üzerinde asla kalıcı olarak saklanmaz; `tmpfs` bellek üstü geçici alanlarda ve Reed-Solomon kodlu kör rölelerde yaşar, teslimat onaylandığı anda kriptografik olarak sıfırlanır (`Zeroize`).
+**AegisTransit**, Control Plane (Kontrol Düzlemi - BFT Ledger ve Akıllı Sözleşmeler) ile Data Plane'i (Veri Düzlemi - Kör Ephemeral Röleler ve P2P) tamamen birbirinden ayırarak bu sorunları kökten çözer. Veriler disk üzerinde asla kalıcı olarak saklanmaz; `tmpfs` bellek üstü geçici alanlarda ve Reed-Solomon kodlu kör rölelerde yaşar, teslimat onaylandığı anda kriptografik olarak sıfırlanır (`Zeroize`).
 
 ---
 
@@ -192,7 +201,7 @@ flowchart TD
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Sender as Alıcı / Gönderici (Sender)
+    participant Sender as Gönderici (Sender)
     participant Relay as Kör Ephemeral Röle (Relay Cluster)
     participant Ledger as BFT Ledger / EVM L2
     participant Receiver as Alıcı (Receiver)
@@ -210,83 +219,4 @@ sequenceDiagram
 ### Atomik Takas Durum Makinesi (Atomic Settlement State Machine)
 ```mermaid
 flowchart LR
-    Committed["Committed (Escrow locked)"] --> PreReceiptSubmitted["PreReceiptSubmitted (ZK Proof verified)"]
-    PreReceiptSubmitted --> KeyRevealed["KeyRevealed (Decryption key published)"]
-    KeyRevealed --> Finalized["Finalized (Funds released to sender)"]
-    Committed --> ExpiredRefunded["ExpiredRefunded (Timeout -> Buyer Refund)"]
-    PreReceiptSubmitted --> DisputedSlashed["DisputedSlashed (Fraud -> Seller Slashed)"]
-```
-
-### Reed-Solomon Blind Rendezvous Mailbox ve PurgeToken Sıfırlama Yaşam Döngüsü
-```mermaid
-flowchart TD
-    A["Chunk Gönderimi (k=6, m=4)"] --> B["Relay tmpfs Bellek Depolama"]
-    B --> C["Alıcı İndirme ve Doğrulama"]
-    C --> D["PurgeToken Oluşturma ve İmzalama"]
-    D --> E["Kriptografik Zeroize (Bellek Sıfırlama)"]
-    E --> F["Disk/RAM İz Bırakmama Garantisi"]
-```
-
----
-
-## 3. CLI Referansı ve Komut Kılavuzu
-
-AegisTransit CLI (`aegis`), tam donanımlı bir sıfır-güven komut seti sunar:
-
-- `aegis keygen`: Post-quantum hibrit anahtar çifti üretir (`Ed25519 + X25519 + ML-KEM-768`).
-- `aegis relay start --listen <ADDR> --storage-dir <DIR> --max-gb <GB>`: Kör ephemeral röle düğümünü başlatır.
-- `aegis ledger start --nodes <N> --listen <ADDR>`: BFT mutabakat ve denetim defterini başlatır.
-- `aegis send --recipient <PUBKEY> --file <PATH> --relays <ADDR_LIST>`: Dosyayı şifreleyerek kör röleler üzerinden P2P gönderir.
-- `aegis receive --mailbox <ID> --output <PATH>`: Kör rölelerden şifreli parçaları indirir, doğrular ve çözer.
-- `aegis audit prove --proof-id <ID>`: Groth16 ZK teslimat kanıtı üretir.
-- `aegis audit verify --proof <PATH>`: ZK teslimat kanıtını doğrular.
-- `aegis dashboard --listen <ADDR>`: Kontrol paneli API sunucusunu başlatır.
-- `aegis demo-chaos`: Sistem üzerinde rastgele ağ kesintileri ve röle çöküşleri simüle ederek direnç test eder.
-
----
-
-## 4. Adım Adım Kurulum, Test ve Hızlı Başlangıç
-
-### Gereksinimler
-- Rust (1.83+ Editions) & Cargo
-- Docker & Docker Compose v2+
-- Node.js 22+ (Dashboard geliştirme için)
-
-### Tek Komutla Hızlı Başlangıç (Docker Simülasyon Kümesi)
-```bash
-# Docker Compose ile tam simülasyon kümesini ayağa kaldırın
-cd deploy/sim-cluster
-./run-cluster.sh --mode docker --action up
-
-# Veya Windows PowerShell ile:
-cd deploy/sim-cluster
-.\run-cluster.ps1 -Mode docker -Action up
-```
-
-### Workspace Testlerini Çalıştırma
-```bash
-cargo test --workspace
-```
-
----
-
-## 5. Güvenlik ve Tehdit Modeli Raporu
-
-1. **Harvest-Now-Decrypt-Later Kuantum Direnci:** Tüm anahtar değişim ve şifreleme işlemlerinde ML-KEM-768 post-quantum algoritması X25519 ve Ed25519 ile hibrit olarak harmanlanmıştır.
-2. **Streaming Chunk Anti-Poisoning:** BLAKE3 dual Merkle ağaçları sayesinde bozuk veya zehirlenmiş chunk'lar anında izole edilir ve gönderici cezalandırılır.
-3. **Satıcı Dolandırıcılığı O(log N) Slashing:** Satıcı hatalı veri gönderdiğinde, BFT ledger akıllı sözleşmeleri O(log N) karmaşıklıkla kanıtı doğrular ve teminatı yakar.
-4. **Alıcı Griefing Koruması:** Ön-makbuz (Pre-Receipt) mekanizması ile alıcının anahtarı alıp ödemeyi reddetmesi engellenir.
-5. **Röle Körlüğü ve Kriptografik Zeroize:** Röleler verinin içeriğini asla göremez (`Blind Relay`). Teslimat sonrasında `PurgeToken` ile bellek güvenli bir şekilde sıfırlanır.
-6. **Bandwidth Voucher Replay Koruması:** Voucher'lar nonce ve zamanaşımı imzalarıyla korunur, yeniden oynatma (replay) saldırıları imkansızdır.
-
-
-
-2. [Türkçe Dokümantasyon](#türkçe-dokümantasyon)
-   - [1. Yönetici Vizyonu: Neden Geçici ve Doğrulanabilir P2P Transit?](#1-yönetici-vizyonu-neden-geçici-ve-doğrulanabilir-p2p-transit)
-   - [2. Sistem Mimarisi ve Akış Diyagramları](#2-sistem-mimarisi-ve-akış-diyagramları)
-   - [3. CLI Referansı ve Komut Kılavuzu](#3-cli-referansı-ve-komut-kılavuzu)
-   - [4. Adım Adım Kurulum, Test ve Hızlı Başlangıç](#4-adım-adım-kurulum-test-ve-hızlı-başlangıç)
-   - [5. Güvenlik ve Tehdit Modeli Raporu](#5-güvenlik-ve-tehdit-modeli-raporu)
-
----
----
+    Committed["Committed (Escrow locked)"] --> PreReceiptSubmitted
