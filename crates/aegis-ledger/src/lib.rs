@@ -7,9 +7,12 @@
 //! - Mode B ([`evm::EvmLedgerClient`]): Real Ethereum JSON-RPC client for `AegisEscrowFairSwap.sol`
 //!   supporting both raw EIP-155 signed transactions and Anvil unlocked accounts.
 
+pub mod backend;
 pub mod bft_dag;
 pub mod evm;
 pub mod revm_rpc;
+
+pub use backend::*;
 
 use aegis_types::{
     domain, AegisError, AegisResult, BandwidthVoucher, SessionId, SettlementRecord,
@@ -128,8 +131,9 @@ impl ChainOfCustodyReport {
     }
 
     pub fn to_pretty_json(&self) -> AegisResult<String> {
-        serde_json::to_string_pretty(self)
-            .map_err(|e| AegisError::Serialization(format!("failed to serialize custody report: {e}")))
+        serde_json::to_string_pretty(self).map_err(|e| {
+            AegisError::Serialization(format!("failed to serialize custody report: {e}"))
+        })
     }
 
     pub fn to_forensic_text(&self) -> &str {
@@ -141,7 +145,10 @@ impl ChainOfCustodyReport {
 /// and Mode B (`EvmLedgerClient`).
 #[async_trait]
 pub trait SettlementLedger: Send + Sync {
-    async fn commit_transfer(&self, input: TransferCommitmentInput) -> AegisResult<SettlementRecord>;
+    async fn commit_transfer(
+        &self,
+        input: TransferCommitmentInput,
+    ) -> AegisResult<SettlementRecord>;
 
     async fn submit_pre_receipt(
         &self,
@@ -161,7 +168,8 @@ pub trait SettlementLedger: Send + Sync {
         receiver_sig: Vec<u8>,
     ) -> AegisResult<SettlementRecord>;
 
-    async fn dispute_delivery(&self, proof: SingleChunkFraudProof) -> AegisResult<SettlementRecord>;
+    async fn dispute_delivery(&self, proof: SingleChunkFraudProof)
+        -> AegisResult<SettlementRecord>;
 
     async fn claim_timeout(&self, session_id: &SessionId) -> AegisResult<SettlementRecord>;
 

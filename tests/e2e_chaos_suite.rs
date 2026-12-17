@@ -22,7 +22,7 @@ use aegis_ledger::{
 use aegis_net::{HostedSession, QuicTransferNode};
 use aegis_relay::{secure_zeroize_and_unlink, BlindRelayServer, RelayConfig, RelaySwarmClient};
 use aegis_types::{
-     ErasureCodingConfig, FileMetadataPlain, PurgeToken, TransferCommitmentInput,
+    ErasureCodingConfig, FileMetadataPlain, PurgeToken, TransferCommitmentInput,
     TransferSettlementStatus, CHUNK_SIZE,
 };
 use aegis_zk::{generate_zk_delivery_proof, verify_zk_delivery_proof};
@@ -107,10 +107,9 @@ async fn test_direct_quic_pq_verified_transfer() {
     let sender_node = QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), sender.clone())
         .await
         .expect("start sender QUIC");
-    let receiver_node =
-        QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), receiver.clone())
-            .await
-            .expect("start receiver QUIC");
+    let receiver_node = QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), receiver.clone())
+        .await
+        .expect("start receiver QUIC");
 
     let hosted = HostedSession::new(
         prepared.manifest.clone(),
@@ -231,8 +230,14 @@ async fn test_async_blind_relay_fault_tolerance_and_zeroize() {
         let zeroized_len =
             secure_zeroize_and_unlink(&probe_file, Some(&mut secret_ram)).expect("zeroize");
         assert_eq!(zeroized_len, 4096);
-        assert!(secret_ram.iter().all(|&b| b == 0), "RAM buffer must be zeroized");
-        assert!(!probe_file.exists(), "Shard file must be unlinked after zero-pass");
+        assert!(
+            secret_ram.iter().all(|&b| b == 0),
+            "RAM buffer must be zeroized"
+        );
+        assert!(
+            !probe_file.exists(),
+            "Shard file must be unlinked after zero-pass"
+        );
     }
 
     // Boot 10 independent Blind Ephemeral Relay servers
@@ -325,7 +330,9 @@ async fn test_async_blind_relay_fault_tolerance_and_zeroize() {
     let fetched = swarm.fetch_surviving_shards(&mailbox_id).await.unwrap();
     assert_eq!(fetched.shards.len(), 6);
     assert_eq!(fetched.offline_relays.len(), 4);
-    let pulled_manifest = fetched.manifest.expect("manifest retrieved from blind mailbox");
+    let pulled_manifest = fetched
+        .manifest
+        .expect("manifest retrieved from blind mailbox");
 
     let k_env_recv = hybrid_decapsulate(
         &receiver,
@@ -429,10 +436,9 @@ async fn test_streaming_chunk_poisoning_rejection() {
         QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), honest_sender.clone())
             .await
             .unwrap();
-    let receiver_quic =
-        QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), receiver.clone())
-            .await
-            .unwrap();
+    let receiver_quic = QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), receiver.clone())
+        .await
+        .unwrap();
 
     // Malicious peer serves chunks 0..5 honestly, then flips a SINGLE BIT in 64 KiB chunk #6!
     let mut bad_session = HostedSession::new(
@@ -482,9 +488,10 @@ async fn test_streaming_chunk_poisoning_rejection() {
     );
 
     // Verify on disk in `isolated_staging` that poisoned chunk #6 bytes do NOT exist in `.enc.part`!
-    let part_path = isolated_staging
-        .path()
-        .join(format!("{}.enc.part", prepared.manifest.session_id.to_hex()));
+    let part_path = isolated_staging.path().join(format!(
+        "{}.enc.part",
+        prepared.manifest.session_id.to_hex()
+    ));
     if part_path.exists() {
         let on_disk = std::fs::read(&part_path).unwrap();
         let offset_6 = 6 * CHUNK_SIZE;
@@ -500,10 +507,9 @@ async fn test_streaming_chunk_poisoning_rejection() {
     // Now test full automatic failover `[malicious_quic, honest_quic]` on a fresh receiver node:
     // Chunks 0..5 download from `malicious_quic`, chunk #6 bit-flip triggers instant rejection + ban,
     // and `BitVec` resume pulls ONLY remaining chunks 6..12 from `honest_quic`!
-    let receiver_quic_2 =
-        QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), receiver.clone())
-            .await
-            .unwrap();
+    let receiver_quic_2 = QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), receiver.clone())
+        .await
+        .unwrap();
     let resume_staging = TempDir::new().unwrap();
     let outcome = receiver_quic_2
         .download_from_peers(
@@ -627,7 +633,10 @@ async fn test_seller_fraud_single_leaf_slashing() {
         .dispute_delivery((*fraud_proof).clone())
         .await
         .expect("BftDagLedger single-leaf slashing");
-    assert_eq!(slashed_bft.status, TransferSettlementStatus::DisputedSlashed);
+    assert_eq!(
+        slashed_bft.status,
+        TransferSettlementStatus::DisputedSlashed
+    );
     assert_eq!(slashed_bft.dispute_fraud_chunk, Some(corrupted_idx as u64));
     let buyer_bal_after_a = bft_ledger.get_balance(&receiver.public_bundle.ed25519_pub);
     assert_eq!(
@@ -655,7 +664,9 @@ async fn test_seller_fraud_single_leaf_slashing() {
     )
     .await
     .expect("deploy AegisEscrowFairSwap.sol bytecode");
-    evm_client.register_signer(&receiver.evm_secret_key).unwrap();
+    evm_client
+        .register_signer(&receiver.evm_secret_key)
+        .unwrap();
 
     let escrow_eth: u128 = 2_000_000_000_000_000_000; // 2 ETH
     let collateral_eth: u128 = 1_500_000_000_000_000_000; // 1.5 ETH
@@ -696,7 +707,10 @@ async fn test_seller_fraud_single_leaf_slashing() {
         .submit_pre_receipt(&prepared_fraud.manifest.session_id, pre_sig_evm)
         .await
         .expect("EVM submitPreReceipt");
-    assert_eq!(evm_pre.status, TransferSettlementStatus::PreReceiptSubmitted);
+    assert_eq!(
+        evm_pre.status,
+        TransferSettlementStatus::PreReceiptSubmitted
+    );
 
     let evm_rev = evm_client
         .reveal_key(&prepared_fraud.manifest.session_id, prepared_fraud.k_file)
@@ -712,7 +726,10 @@ async fn test_seller_fraud_single_leaf_slashing() {
         .dispute_delivery(*fraud_proof)
         .await
         .expect("AegisEscrowFairSwap.sol on-chain 64 KiB Keccak256-CTR decrypt & slash");
-    assert_eq!(slashed_evm.status, TransferSettlementStatus::DisputedSlashed);
+    assert_eq!(
+        slashed_evm.status,
+        TransferSettlementStatus::DisputedSlashed
+    );
     assert_eq!(slashed_evm.dispute_fraud_chunk, Some(corrupted_idx as u64));
 
     let recv_eth_after = evm_client
@@ -934,7 +951,10 @@ async fn test_bandwidth_voucher_batch_settlement_and_replay_guard() {
         t_reveal_deadline: now + 1200,
         t_dispute_window_secs: 300,
     };
-    bft_ledger.commit_transfer(commit_input.clone()).await.unwrap();
+    bft_ledger
+        .commit_transfer(commit_input.clone())
+        .await
+        .unwrap();
     evm_client.commit_transfer(commit_input).await.unwrap();
 
     // Generate & submit 50 sequential cumulative micro-vouchers to the Blind Relay
@@ -956,13 +976,22 @@ async fn test_bandwidth_voucher_batch_settlement_and_replay_guard() {
             evm_client.chain_id(),
         )
         .unwrap();
-        relay_client.submit_voucher(&v).await.expect("relay accept monotonic voucher");
+        relay_client
+            .submit_voucher(&v)
+            .await
+            .expect("relay accept monotonic voucher");
         all_vouchers.push(v);
     }
 
     // Relay rejects stale/duplicate nonce immediately
-    assert!(relay_client.submit_voucher(&all_vouchers[49]).await.is_err());
-    assert!(relay_client.submit_voucher(&all_vouchers[48]).await.is_err());
+    assert!(relay_client
+        .submit_voucher(&all_vouchers[49])
+        .await
+        .is_err());
+    assert!(relay_client
+        .submit_voucher(&all_vouchers[48])
+        .await
+        .is_err());
 
     // Relay retains ONLY the single highest voucher (#50, reward = 50_000)
     let highest_list = relay_client.highest_vouchers().await.unwrap();

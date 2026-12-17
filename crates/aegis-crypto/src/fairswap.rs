@@ -114,7 +114,9 @@ pub fn decrypt_metadata(
             },
         )
         .map_err(|_| {
-            AegisError::Crypto("metadata AEAD authentication failed (tampered or wrong key/session)".into())
+            AegisError::Crypto(
+                "metadata AEAD authentication failed (tampered or wrong key/session)".into(),
+            )
         })?;
 
     bincode::deserialize(&plaintext)
@@ -242,8 +244,7 @@ pub fn prepare_transfer_with_session(
         )
     });
 
-    let (k_env, kem_ciphertext) =
-        hybrid_encapsulate(&sender.public_bundle, receiver, &session_id)?;
+    let (k_env, kem_ciphertext) = hybrid_encapsulate(&sender.public_bundle, receiver, &session_id)?;
     let encrypted_metadata = encrypt_metadata(&k_env, &session_id, metadata)?;
     let purge_commit = compute_purge_commitment(&purge_secret);
     let receiver_tag = compute_receiver_tag(&session_id, &receiver.ed25519_pub);
@@ -354,7 +355,8 @@ pub fn verify_single_chunk_fraud_proof(
         return false;
     }
 
-    let decrypted_chunk = fairswap_transform_chunk(k_file, proof.chunk_idx, &proof.ciphertext_chunk);
+    let decrypted_chunk =
+        fairswap_transform_chunk(k_file, proof.chunk_idx, &proof.ciphertext_chunk);
     let actual_plain_leaf = compute_keccak_plain_leaf(proof.chunk_idx, &decrypted_chunk);
     actual_plain_leaf != proof.expected_plain_leaf_hash
 }
@@ -479,10 +481,7 @@ pub fn decrypt_and_verify_chunks(
     plain_tree_hint: Option<&KeccakMerkleTree>,
 ) -> Result<Vec<u8>, Box<SingleChunkFraudProof>> {
     let fallback_proof = |chunk_idx: usize| -> Box<SingleChunkFraudProof> {
-        let ct = encrypted_chunks
-            .get(chunk_idx)
-            .cloned()
-            .unwrap_or_default();
+        let ct = encrypted_chunks.get(chunk_idx).cloned().unwrap_or_default();
         Box::new(SingleChunkFraudProof {
             session_id: manifest.session_id,
             chunk_idx: chunk_idx as u64,

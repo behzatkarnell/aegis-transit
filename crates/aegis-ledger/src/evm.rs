@@ -135,7 +135,10 @@ impl EvmLedgerClient {
     /// Connects to an already-deployed `AegisEscrowFairSwap` contract over JSON-RPC.
     pub async fn connect(rpc_url: &str, contract_address: [u8; 20]) -> AegisResult<Self> {
         let mut builder = reqwest::Client::builder();
-        if rpc_url.contains("://127.0.0.1") || rpc_url.contains("://localhost") || rpc_url.contains("://[::1]") {
+        if rpc_url.contains("://127.0.0.1")
+            || rpc_url.contains("://localhost")
+            || rpc_url.contains("://[::1]")
+        {
             builder = builder.no_proxy();
         }
         let http = builder.build().unwrap_or_else(|_| reqwest::Client::new());
@@ -194,7 +197,10 @@ impl EvmLedgerClient {
             .map_err(|e| AegisError::Serialization(format!("invalid bytecode hex: {e}")))?;
 
         let mut builder = reqwest::Client::builder();
-        if rpc_url.contains("://127.0.0.1") || rpc_url.contains("://localhost") || rpc_url.contains("://[::1]") {
+        if rpc_url.contains("://127.0.0.1")
+            || rpc_url.contains("://localhost")
+            || rpc_url.contains("://[::1]")
+        {
             builder = builder.no_proxy();
         }
         let http = builder.build().unwrap_or_else(|_| reqwest::Client::new());
@@ -226,9 +232,9 @@ impl EvmLedgerClient {
         let (_, receipt) = client
             .send_tx(deployer, None, 0, &bytecode, Some(4_500_000))
             .await?;
-        let addr_str = receipt
-            .contract_address
-            .ok_or_else(|| AegisError::Ledger("deployment receipt missing contractAddress".into()))?;
+        let addr_str = receipt.contract_address.ok_or_else(|| {
+            AegisError::Ledger("deployment receipt missing contractAddress".into())
+        })?;
         client.contract_address = parse_address(&addr_str)?;
         Ok(client)
     }
@@ -274,7 +280,9 @@ impl EvmLedgerClient {
         data.extend_from_slice(&encode_address(relay));
         let raw = self.eth_call(&data).await?;
         if raw.len() < 32 {
-            return Err(AegisError::Ledger("short response from highestRedeemedNonce".into()));
+            return Err(AegisError::Ledger(
+                "short response from highestRedeemedNonce".into(),
+            ));
         }
         Ok(decode_u64_word(&raw[..32]))
     }
@@ -291,7 +299,9 @@ impl EvmLedgerClient {
         data.extend_from_slice(&encode_address(relay));
         let raw = self.eth_call(&data).await?;
         if raw.len() < 32 {
-            return Err(AegisError::Ledger("short response from highestRedeemedReward".into()));
+            return Err(AegisError::Ledger(
+                "short response from highestRedeemedReward".into(),
+            ));
         }
         Ok(decode_u128_word(&raw[..32]))
     }
@@ -335,12 +345,13 @@ impl EvmLedgerClient {
             .json(&payload)
             .send()
             .await
-            .map_err(|e| AegisError::Network(format!("EVM JSON-RPC {method} transport error: {e}")))?;
+            .map_err(|e| {
+                AegisError::Network(format!("EVM JSON-RPC {method} transport error: {e}"))
+            })?;
 
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| AegisError::Serialization(format!("EVM JSON-RPC {method} parse error: {e}")))?;
+        let body: Value = resp.json().await.map_err(|e| {
+            AegisError::Serialization(format!("EVM JSON-RPC {method} parse error: {e}"))
+        })?;
 
         if let Some(err) = body.get("error") {
             return Err(AegisError::Ledger(format!(
@@ -390,8 +401,8 @@ impl EvmLedgerClient {
             let nonce = parse_hex_u64(nonce_val.as_str().unwrap_or("0x0"))?;
 
             let gas_price_val = self.rpc_call("eth_gasPrice", json!([])).await?;
-            let gas_price = parse_hex_u128(gas_price_val.as_str().unwrap_or("0x3b9aca00"))?
-                .max(1_000_000_000);
+            let gas_price =
+                parse_hex_u128(gas_price_val.as_str().unwrap_or("0x3b9aca00"))?.max(1_000_000_000);
 
             let gas_limit = match gas_override {
                 Some(g) => g,
@@ -411,7 +422,9 @@ impl EvmLedgerClient {
                 .rpc_call("eth_sendRawTransaction", json!([fmt_bytes(&raw_tx)]))
                 .await?;
             res.as_str()
-                .ok_or_else(|| AegisError::Ledger("missing tx hash from eth_sendRawTransaction".into()))?
+                .ok_or_else(|| {
+                    AegisError::Ledger("missing tx hash from eth_sendRawTransaction".into())
+                })?
                 .to_string()
         } else {
             let gas_limit = match gas_override {
@@ -427,9 +440,13 @@ impl EvmLedgerClient {
             if let Some(target) = to {
                 tx_obj["to"] = Value::String(fmt_address(&target));
             }
-            let res = self.rpc_call("eth_sendTransaction", json!([tx_obj])).await?;
+            let res = self
+                .rpc_call("eth_sendTransaction", json!([tx_obj]))
+                .await?;
             res.as_str()
-                .ok_or_else(|| AegisError::Ledger("missing tx hash from eth_sendTransaction".into()))?
+                .ok_or_else(|| {
+                    AegisError::Ledger("missing tx hash from eth_sendTransaction".into())
+                })?
                 .to_string()
         };
 
@@ -645,7 +662,10 @@ impl EvmLedgerClient {
 
 #[async_trait]
 impl SettlementLedger for EvmLedgerClient {
-    async fn commit_transfer(&self, input: TransferCommitmentInput) -> AegisResult<SettlementRecord> {
+    async fn commit_transfer(
+        &self,
+        input: TransferCommitmentInput,
+    ) -> AegisResult<SettlementRecord> {
         if input.receiver_evm_addr == [0u8; 20] {
             return Err(AegisError::Ledger(
                 "receiver_evm_addr must be non-zero for Mode B EVM settlement".into(),
@@ -776,7 +796,10 @@ impl SettlementLedger for EvmLedgerClient {
         self.get_transfer_with_block(session_id, bh, bhash).await
     }
 
-    async fn dispute_delivery(&self, proof: SingleChunkFraudProof) -> AegisResult<SettlementRecord> {
+    async fn dispute_delivery(
+        &self,
+        proof: SingleChunkFraudProof,
+    ) -> AegisResult<SettlementRecord> {
         let calldata = encode_dispute_single_chunk_fraud(&proof);
         let (_tx_hash, receipt) = self
             .send_tx(
@@ -894,7 +917,7 @@ impl SettlementLedger for EvmLedgerClient {
         let mut total_payout_wei = 0u128;
         let mut running_prev: HashMap<(SessionId, [u8; 20]), u128> = HashMap::new();
 
-        for (v, initial_prev) in vouchers.iter().zip(prev_rewards.into_iter()) {
+        for (v, initial_prev) in vouchers.iter().zip(prev_rewards) {
             let key = (v.session_id, v.relay_evm_addr);
             let prev = *running_prev.get(&key).unwrap_or(&initial_prev);
             let delta = v.cumulative_reward.saturating_sub(prev);
@@ -935,7 +958,9 @@ impl SettlementLedger for EvmLedgerClient {
         let (bh, bhash, _) = self.latest_block_info().await?;
         let count_raw = self.eth_call(&selector("getSessionCount()")).await?;
         if count_raw.len() < 32 {
-            return Err(AegisError::Ledger("short response from getSessionCount".into()));
+            return Err(AegisError::Ledger(
+                "short response from getSessionCount".into(),
+            ));
         }
         let count = decode_u64_word(&count_raw[..32]);
         let sel_at = selector("getSessionIdAt(uint256)");
@@ -1054,7 +1079,7 @@ fn encode_address(addr: &[u8; 20]) -> [u8; 32] {
 }
 
 fn encode_dynamic_bytes(bytes: &[u8]) -> Vec<u8> {
-    let padded_len = ((bytes.len() + 31) / 32) * 32;
+    let padded_len = bytes.len().div_ceil(32) * 32;
     let mut out = Vec::with_capacity(32 + padded_len);
     out.extend_from_slice(&encode_u64(bytes.len() as u64));
     out.extend_from_slice(bytes);
@@ -1132,9 +1157,7 @@ fn encode_reveal_key(session_id: &SessionId, k_file: &[u8; 32]) -> Vec<u8> {
 }
 
 fn encode_dispute_single_chunk_fraud(proof: &SingleChunkFraudProof) -> Vec<u8> {
-    let sel = selector(
-        "disputeSingleChunkFraud(bytes32,uint64,bytes,bytes32[],bytes32,bytes32[])",
-    );
+    let sel = selector("disputeSingleChunkFraud(bytes32,uint64,bytes,bytes32[],bytes32,bytes32[])");
     let tail_cipher = encode_dynamic_bytes(&proof.ciphertext_chunk);
     let tail_enc = encode_bytes32_array(&proof.merkle_proof_enc.siblings);
     let tail_plain = encode_bytes32_array(&proof.merkle_proof_plain.siblings);
@@ -1143,7 +1166,8 @@ fn encode_dispute_single_chunk_fraud(proof: &SingleChunkFraudProof) -> Vec<u8> {
     let off_enc = off_cipher + tail_cipher.len() as u64;
     let off_plain = off_enc + tail_enc.len() as u64;
 
-    let mut out = Vec::with_capacity(4 + 192 + tail_cipher.len() + tail_enc.len() + tail_plain.len());
+    let mut out =
+        Vec::with_capacity(4 + 192 + tail_cipher.len() + tail_enc.len() + tail_plain.len());
     out.extend_from_slice(&sel);
     out.extend_from_slice(&proof.session_id.0);
     out.extend_from_slice(&encode_u64(proof.chunk_idx));
@@ -1358,7 +1382,13 @@ mod tests {
         let port = pick_free_port();
         let anvil_bin = resolve_anvil_bin();
         if let Ok(child) = Command::new(&anvil_bin)
-            .args(["--port", &port.to_string(), "--chain-id", "31337", "--silent"])
+            .args([
+                "--port",
+                &port.to_string(),
+                "--chain-id",
+                "31337",
+                "--silent",
+            ])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -1401,6 +1431,7 @@ mod tests {
         for _ in 0..depth {
             siblings.push(level[idx ^ 1]);
             let mut next = Vec::with_capacity(level.len() / 2);
+            #[allow(clippy::chunks_exact_to_as_chunks)]
             for pair in level.chunks_exact(2) {
                 next.push(compute_keccak_internal_node(&pair[0], &pair[1]));
             }
@@ -1419,10 +1450,9 @@ mod tests {
     #[test]
     fn test_rlp_and_evm_signer_determinism() {
         // Anvil account #0 deterministic key
-        let sk_bytes = hex::decode(
-            "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-        )
-        .unwrap();
+        let sk_bytes =
+            hex::decode("ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80")
+                .unwrap();
         let mut arr = [0u8; 32];
         arr.copy_from_slice(&sk_bytes);
         let signer = EvmSigner::from_secret_bytes(&arr).unwrap();
@@ -1431,7 +1461,15 @@ mod tests {
             "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
         );
         let raw_tx = signer
-            .sign_legacy_eip155_tx(0, 1_000_000_000, 21_000, Some(signer.address), 1, &[], 31337)
+            .sign_legacy_eip155_tx(
+                0,
+                1_000_000_000,
+                21_000,
+                Some(signer.address),
+                1,
+                &[],
+                31337,
+            )
             .unwrap();
         assert!(!raw_tx.is_empty());
     }
@@ -1449,24 +1487,21 @@ mod tests {
         );
 
         // Anvil deterministic accounts #0 (sender), #1 (receiver), #2 (relay)
-        let sender_sk: [u8; 32] = hex::decode(
-            "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-        )
-        .unwrap()
-        .try_into()
-        .unwrap();
-        let receiver_sk: [u8; 32] = hex::decode(
-            "59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
-        )
-        .unwrap()
-        .try_into()
-        .unwrap();
-        let relay_sk: [u8; 32] = hex::decode(
-            "5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a",
-        )
-        .unwrap()
-        .try_into()
-        .unwrap();
+        let sender_sk: [u8; 32] =
+            hex::decode("ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80")
+                .unwrap()
+                .try_into()
+                .unwrap();
+        let receiver_sk: [u8; 32] =
+            hex::decode("59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d")
+                .unwrap()
+                .try_into()
+                .unwrap();
+        let relay_sk: [u8; 32] =
+            hex::decode("5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a")
+                .unwrap()
+                .try_into()
+                .unwrap();
 
         let sender_signer = EvmSigner::from_secret_bytes(&sender_sk).unwrap();
         let receiver_signer = EvmSigner::from_secret_bytes(&receiver_sk).unwrap();
@@ -1556,7 +1591,10 @@ mod tests {
         assert_eq!(revealed.revealed_k_file, Some(k_file));
 
         // Buyer submits O(log N) single-leaf fraud proof against live Solidity Keccak256-CTR decryptor!
-        let receiver_bal_before = client.get_eth_balance(&receiver_signer.address).await.unwrap();
+        let receiver_bal_before = client
+            .get_eth_balance(&receiver_signer.address)
+            .await
+            .unwrap();
         let slashed = client
             .dispute_delivery(SingleChunkFraudProof {
                 session_id: sid,
@@ -1571,7 +1609,10 @@ mod tests {
         assert_eq!(slashed.status, TransferSettlementStatus::DisputedSlashed);
         assert_eq!(slashed.dispute_fraud_chunk, Some(fraud_idx));
 
-        let receiver_bal_after = client.get_eth_balance(&receiver_signer.address).await.unwrap();
+        let receiver_bal_after = client
+            .get_eth_balance(&receiver_signer.address)
+            .await
+            .unwrap();
         assert_eq!(
             receiver_bal_after - receiver_bal_before,
             escrow_wei + collateral_wei
@@ -1596,7 +1637,10 @@ mod tests {
         v50.evm_signature = sender_signer.sign_digest_65(&v50_digest).unwrap();
 
         let relay_before = client.get_eth_balance(&relay_signer.address).await.unwrap();
-        let v_receipt = client.redeem_vouchers_batch(vec![v50.clone()]).await.unwrap();
+        let v_receipt = client
+            .redeem_vouchers_batch(vec![v50.clone()])
+            .await
+            .unwrap();
         assert_eq!(v_receipt.redeemed_count, 1);
         assert_eq!(v_receipt.total_payout_wei, 500_000_000_000_000_000);
         let relay_after = client.get_eth_balance(&relay_signer.address).await.unwrap();

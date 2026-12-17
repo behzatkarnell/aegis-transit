@@ -29,7 +29,10 @@ impl BlindRelayClient {
         let mut builder = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(20));
-        if base.contains("://127.0.0.1") || base.contains("://localhost") || base.contains("://[::1]") {
+        if base.contains("://127.0.0.1")
+            || base.contains("://localhost")
+            || base.contains("://[::1]")
+        {
             builder = builder.no_proxy();
         }
         let http = builder
@@ -78,7 +81,11 @@ impl BlindRelayClient {
         mailbox_id: &MailboxId,
         manifest: &TransferManifest,
     ) -> AegisResult<ManifestUploadResponse> {
-        let url = format!("{}/v1/mailbox/{}/manifest", self.base_url, mailbox_id.to_hex());
+        let url = format!(
+            "{}/v1/mailbox/{}/manifest",
+            self.base_url,
+            mailbox_id.to_hex()
+        );
         let body = bincode::serialize(manifest)
             .map_err(|e| AegisError::Serialization(format!("manifest bincode error: {e}")))?;
         let resp = self
@@ -101,7 +108,11 @@ impl BlindRelayClient {
         &self,
         mailbox_id: &MailboxId,
     ) -> AegisResult<Option<TransferManifest>> {
-        let url = format!("{}/v1/mailbox/{}/manifest", self.base_url, mailbox_id.to_hex());
+        let url = format!(
+            "{}/v1/mailbox/{}/manifest",
+            self.base_url,
+            mailbox_id.to_hex()
+        );
         let resp = self
             .http
             .get(&url)
@@ -153,8 +164,40 @@ impl BlindRelayClient {
             .map_err(|e| AegisError::Serialization(format!("shard upload resp decode error: {e}")))
     }
 
+    /// Uploads an `EncryptedShard` directly to an ephemeral relay without a `BandwidthVoucher`.
+    pub async fn upload_shard_ephemeral(
+        &self,
+        shard: &EncryptedShard,
+    ) -> AegisResult<ShardUploadResponse> {
+        let url = format!(
+            "{}/v1/mailbox/{}/shard",
+            self.base_url,
+            shard.mailbox_id.to_hex()
+        );
+        let body = bincode::serialize(shard)
+            .map_err(|e| AegisError::Serialization(format!("shard bincode error: {e}")))?;
+        let resp = self
+            .http
+            .post(&url)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| AegisError::Relay(format!("POST {url} failed: {e}")))?;
+        if !resp.status().is_success() {
+            return Err(Self::decode_error(resp).await);
+        }
+        resp.json::<ShardUploadResponse>()
+            .await
+            .map_err(|e| AegisError::Serialization(format!("shard upload resp decode error: {e}")))
+    }
+
     pub async fn fetch_shards(&self, mailbox_id: &MailboxId) -> AegisResult<Vec<EncryptedShard>> {
-        let url = format!("{}/v1/mailbox/{}/shards", self.base_url, mailbox_id.to_hex());
+        let url = format!(
+            "{}/v1/mailbox/{}/shards",
+            self.base_url,
+            mailbox_id.to_hex()
+        );
         let resp = self
             .http
             .get(&url)
@@ -181,7 +224,10 @@ impl BlindRelayClient {
         Ok(verified)
     }
 
-    pub async fn submit_voucher(&self, voucher: &BandwidthVoucher) -> AegisResult<VoucherAckResponse> {
+    pub async fn submit_voucher(
+        &self,
+        voucher: &BandwidthVoucher,
+    ) -> AegisResult<VoucherAckResponse> {
         let url = format!("{}/v1/voucher", self.base_url);
         let resp = self
             .http
@@ -316,7 +362,11 @@ impl RelaySwarmClient {
                     highest_vouchers.insert(NodeId(voucher.relay_id), voucher.clone());
                 }
                 Err(e) => {
-                    failed_shards.push((shard.shard_index, target.base_url().to_string(), e.to_string()));
+                    failed_shards.push((
+                        shard.shard_index,
+                        target.base_url().to_string(),
+                        e.to_string(),
+                    ));
                 }
             }
         }
@@ -347,7 +397,8 @@ impl RelaySwarmClient {
         voucher_expiry_unix: u64,
     ) -> AegisResult<SwarmUploadReport> {
         let signing_key = SigningKey::from_bytes(&payer_profile.ed25519_seed);
-        let mut relay_health: Vec<Option<RelayHealthResponse>> = Vec::with_capacity(self.relays.len());
+        let mut relay_health: Vec<Option<RelayHealthResponse>> =
+            Vec::with_capacity(self.relays.len());
         for relay in &self.relays {
             relay_health.push(relay.health().await.ok());
         }
@@ -381,8 +432,8 @@ impl RelaySwarmClient {
                 continue;
             };
 
-            per_relay_bytes[target_idx] = per_relay_bytes[target_idx]
-                .saturating_add(shard.payload.len() as u64);
+            per_relay_bytes[target_idx] =
+                per_relay_bytes[target_idx].saturating_add(shard.payload.len() as u64);
             per_relay_nonce[target_idx] += 1;
 
             let mut voucher = BandwidthVoucher {
@@ -430,6 +481,69 @@ impl RelaySwarmClient {
         })
     }
 
+    /// Distributes `shards` and optional `manifest` across ephemeral relays (`require_vouchers = false`)
+    /// without signing bandwidth vouchers, tolerating partial relay outages.
+    pub async fn upload_distributed_ephemeral(
+        &self,
+        mailbox_id: &MailboxId,
+        manifest: Option<&TransferManifest>,
+        shards: &[EncryptedShard],
+    ) -> AegisResult<SwarmUploadReport> {
+        let mut relay_health: Vec<bool> = Vec::with_capacity(self.relays.len());
+        for relay in &self.relays {
+            relay_health.push(relay.health().await.is_ok());
+        }
+
+        let mut manifest_uploads = 0usize;
+        if let Some(m) = manifest {
+            for (idx, relay) in self.relays.iter().enumerate() {
+                if relay_health[idx] && relay.upload_manifest(mailbox_id, m).await.is_ok() {
+                    manifest_uploads += 1;
+                }
+            }
+        }
+
+        let mut uploaded_shards = 0usize;
+        let mut failed_shards = Vec::new();
+        for (i, shard) in shards.iter().enumerate() {
+            let target_idx = i % self.relays.len();
+            let target = &self.relays[target_idx];
+            if !relay_health[target_idx] {
+                failed_shards.push((
+                    shard.shard_index,
+                    target.base_url().to_string(),
+                    "relay unreachable during health check".into(),
+                ));
+                continue;
+            }
+            match target.upload_shard_ephemeral(shard).await {
+                Ok(_) => {
+                    uploaded_shards += 1;
+                }
+                Err(e) => {
+                    failed_shards.push((
+                        shard.shard_index,
+                        target.base_url().to_string(),
+                        e.to_string(),
+                    ));
+                }
+            }
+        }
+
+        if uploaded_shards == 0 && !shards.is_empty() {
+            return Err(AegisError::Relay(
+                "all ephemeral relay shard uploads failed across swarm".into(),
+            ));
+        }
+
+        Ok(SwarmUploadReport {
+            uploaded_shards,
+            failed_shards,
+            manifest_uploads,
+            highest_vouchers: HashMap::new(),
+        })
+    }
+
     /// Concurrently fetches surviving shards (and manifest if present) from all online relays,
     /// gracefully tolerating dead/refused/offline relays.
     pub async fn fetch_surviving_shards(
@@ -437,7 +551,8 @@ impl RelaySwarmClient {
         mailbox_id: &MailboxId,
     ) -> AegisResult<SwarmFetchResult> {
         let mut set = JoinSet::new();
-        for relay in self.relays.iter().cloned() {
+        for relay in self.relays.iter() {
+            let relay = relay.clone();
             let mb = *mailbox_id;
             set.spawn(async move {
                 let url = relay.base_url().to_string();
@@ -503,7 +618,8 @@ impl RelaySwarmClient {
     /// (relays that held no shards for this mailbox), while propagating explicit auth rejections.
     pub async fn broadcast_purge(&self, token: &PurgeToken) -> AegisResult<SwarmPurgeReport> {
         let mut set = JoinSet::new();
-        for relay in self.relays.iter().cloned() {
+        for relay in self.relays.iter() {
+            let relay = relay.clone();
             let tok = token.clone();
             set.spawn(async move {
                 let url = relay.base_url().to_string();

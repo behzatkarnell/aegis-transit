@@ -91,7 +91,9 @@ mod tests {
 
         let mut zero_ct = ct.clone();
         zero_ct.ephemeral_x25519_pub = [0u8; 32];
-        assert!(hybrid_decapsulate(&receiver, &sender.public_bundle, &session_a, &zero_ct).is_err());
+        assert!(
+            hybrid_decapsulate(&receiver, &sender.public_bundle, &session_a, &zero_ct).is_err()
+        );
     }
 
     #[test]
@@ -279,12 +281,20 @@ mod tests {
         let chain_id = 31337;
 
         let pr_sig = sign_pre_receipt(&receiver, &session_id, &r_enc);
-        verify_pre_receipt(&receiver.public_bundle.ed25519_pub, &session_id, &r_enc, &pr_sig)
-            .expect("valid Ed25519 pre-receipt");
-        assert!(
-            verify_pre_receipt(&sender.public_bundle.ed25519_pub, &session_id, &r_enc, &pr_sig)
-                .is_err()
-        );
+        verify_pre_receipt(
+            &receiver.public_bundle.ed25519_pub,
+            &session_id,
+            &r_enc,
+            &pr_sig,
+        )
+        .expect("valid Ed25519 pre-receipt");
+        assert!(verify_pre_receipt(
+            &sender.public_bundle.ed25519_pub,
+            &session_id,
+            &r_enc,
+            &pr_sig
+        )
+        .is_err());
 
         let evm_pr_sig =
             sign_pre_receipt_evm(&receiver, &session_id, &r_enc, contract_addr, chain_id)

@@ -69,8 +69,15 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         created_at_unix: now_unix(),
     };
     let ttl = now_unix() + 3600;
-    let (prepared, _plain_leaves) =
-        prepare_zk_bound_transfer(&sender, &receiver.public_bundle, &original_file, &meta, ttl, None, None)?;
+    let (prepared, _plain_leaves) = prepare_zk_bound_transfer(
+        &sender,
+        &receiver.public_bundle,
+        &original_file,
+        &meta,
+        ttl,
+        None,
+        None,
+    )?;
 
     let now = ledger.current_timestamp();
     ledger
@@ -101,8 +108,10 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         .map(|i| prepared.blake3_tree.prove(i))
         .collect::<AegisResult<_>>()?;
 
-    let sender_quic = QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), sender.clone()).await?;
-    let receiver_quic = QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), receiver.clone()).await?;
+    let sender_quic =
+        QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), sender.clone()).await?;
+    let receiver_quic =
+        QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), receiver.clone()).await?;
 
     let hosted = HostedSession::new(
         prepared.manifest.clone(),
@@ -125,9 +134,9 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         )
         .await?;
 
-    let k_file_revealed = outcome
-        .k_file
-        .ok_or_else(|| AegisError::Network("expected atomic K_file reveal after PreReceipt".into()))?;
+    let k_file_revealed = outcome.k_file.ok_or_else(|| {
+        AegisError::Network("expected atomic K_file reveal after PreReceipt".into())
+    })?;
     let k_env_recovered = hybrid_decapsulate(
         &receiver,
         &sender.public_bundle,
@@ -151,7 +160,9 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
     )
     .map_err(|_| AegisError::Crypto("unexpected fraud proof on honest QUIC transfer".into()))?;
     if decrypted_bytes != original_file {
-        return Err(AegisError::Crypto("reconstructed QUIC file bytes mismatch".into()));
+        return Err(AegisError::Crypto(
+            "reconstructed QUIC file bytes mismatch".into(),
+        ));
     }
 
     let pre_sig = sign_pre_receipt(
@@ -166,7 +177,9 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         .reveal_key(&prepared.manifest.session_id, k_file_revealed)
         .await?;
     ledger.advance_clock_secs(301);
-    let settled = ledger.finalize_delivery(&prepared.manifest.session_id).await?;
+    let settled = ledger
+        .finalize_delivery(&prepared.manifest.session_id)
+        .await?;
     if settled.status != TransferSettlementStatus::Finalized {
         return Err(AegisError::Ledger("expected Finalized status".into()));
     }
@@ -185,7 +198,9 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
     )?;
     let zkp_valid = verify_zk_delivery_proof(&zkp, Some(&settled.c_transfer))?;
     if !zkp_valid {
-        return Err(AegisError::ZkProof("Groth16 ZkDeliveryProof verification failed".into()));
+        return Err(AegisError::ZkProof(
+            "Groth16 ZkDeliveryProof verification failed".into(),
+        ));
     }
     println!(
         "  [PASS] {:.2} MiB ({} blok) aktarıldı, bit-bit doğrulandı, Groth16 ZKP ({} bayt) onaylandı ({} ms)\n",
@@ -260,7 +275,9 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         )
         .await?;
     if upload_rep.uploaded_shards != 10 {
-        return Err(AegisError::Relay("expected 10 shards uploaded across 10 blind relays".into()));
+        return Err(AegisError::Relay(
+            "expected 10 shards uploaded across 10 blind relays".into(),
+        ));
     }
 
     // Hard-crash 4 of the 10 relays!
@@ -288,7 +305,9 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
     )
     .map_err(|_| AegisError::Erasure("unexpected fraud proof after RS reconstruction".into()))?;
     if recovered_async_plain != async_file {
-        return Err(AegisError::Erasure("RS (6,4) reconstructed payload mismatch".into()));
+        return Err(AegisError::Erasure(
+            "RS (6,4) reconstructed payload mismatch".into(),
+        ));
     }
 
     let purge_token = PurgeToken {
@@ -345,10 +364,14 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         .map(|i| prep_p.blake3_tree.prove(i))
         .collect::<AegisResult<_>>()?;
 
-    let bad_quic =
-        QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), malicious_peer_profile.clone()).await?;
+    let bad_quic = QuicTransferNode::start(
+        "127.0.0.1:0".parse().unwrap(),
+        malicious_peer_profile.clone(),
+    )
+    .await?;
     let good_quic =
-        QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), honest_peer_profile.clone()).await?;
+        QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), honest_peer_profile.clone())
+            .await?;
     let recv_quic_3 =
         QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), receiver.clone()).await?;
 
@@ -388,7 +411,9 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         .reputation()
         .is_banned(&malicious_peer_profile.public_bundle.node_id())
     {
-        return Err(AegisError::Network("malicious peer was not banned after bit-flip!".into()));
+        return Err(AegisError::Network(
+            "malicious peer was not banned after bit-flip!".into(),
+        ));
     }
     let clean_bytes = decrypt_and_verify_chunks(
         &out3.manifest,
@@ -398,7 +423,9 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
     )
     .map_err(|_| AegisError::Crypto("unexpected fraud on resumed stream".into()))?;
     if clean_bytes != stream_data {
-        return Err(AegisError::Crypto("resumed file mismatch after poisoning rejection".into()));
+        return Err(AegisError::Crypto(
+            "resumed file mismatch after poisoning rejection".into(),
+        ));
     }
     let _ = compute_blake3_enc_leaf(0, &out3.encrypted_chunks[0]);
     println!(
@@ -466,7 +493,11 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         &prep_fraud.k_file,
         Some(&receiver_plain_tree),
     ) {
-        Ok(_) => return Err(AegisError::Crypto("corrupted chunk #4 escaped detection!".into())),
+        Ok(_) => {
+            return Err(AegisError::Crypto(
+                "corrupted chunk #4 escaped detection!".into(),
+            ))
+        }
         Err(proof) => *proof,
     };
     let proof_depth = fraud_proof.merkle_proof_enc.siblings.len();
@@ -524,9 +555,15 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         .await
         .is_ok()
     {
-        return Err(AegisError::Ledger("reveal_key succeeded before PreReceipt!".into()));
+        return Err(AegisError::Ledger(
+            "reveal_key succeeded before PreReceipt!".into(),
+        ));
     }
-    let pre_sig5 = sign_pre_receipt(&receiver, &prep_to.manifest.session_id, &prep_to.manifest.r_enc);
+    let pre_sig5 = sign_pre_receipt(
+        &receiver,
+        &prep_to.manifest.session_id,
+        &prep_to.manifest.r_enc,
+    );
     ledger
         .submit_pre_receipt(&prep_to.manifest.session_id, pre_sig5.to_vec())
         .await?;
@@ -534,7 +571,9 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
     ledger.advance_clock_secs(650);
     let refunded = ledger.claim_timeout(&prep_to.manifest.session_id).await?;
     if refunded.status != TransferSettlementStatus::ExpiredRefunded {
-        return Err(AegisError::Ledger("expected ExpiredRefunded after reveal timeout".into()));
+        return Err(AegisError::Ledger(
+            "expected ExpiredRefunded after reveal timeout".into(),
+        ));
     }
     println!(
         "  [PASS] Ön-imzasız K_file sızıntısı engellendi; zaman aşımında ExpiredRefunded ile alıcı koruması doğrulandı ({} ms)\n",
@@ -566,7 +605,9 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         vouchers_50.push(v);
     }
     let last_voucher = vouchers_50.last().unwrap().clone();
-    let receipt = ledger.redeem_vouchers_batch(vec![last_voucher.clone()]).await?;
+    let receipt = ledger
+        .redeem_vouchers_batch(vec![last_voucher.clone()])
+        .await?;
     if receipt.total_payout_wei != 5_000 {
         return Err(AegisError::Ledger(format!(
             "expected 5000 wei cumulative payout, got {}",
@@ -574,18 +615,28 @@ pub async fn run_demo_chaos() -> AegisResult<DemoChaosReport> {
         )));
     }
     // Replay of nonce 50 and stale nonce 49 MUST both fail!
-    if ledger.redeem_vouchers_batch(vec![last_voucher]).await.is_ok() {
-        return Err(AegisError::Ledger("replay of voucher #50 was not rejected!".into()));
+    if ledger
+        .redeem_vouchers_batch(vec![last_voucher])
+        .await
+        .is_ok()
+    {
+        return Err(AegisError::Ledger(
+            "replay of voucher #50 was not rejected!".into(),
+        ));
     }
     if ledger
         .redeem_vouchers_batch(vec![vouchers_50[48].clone()])
         .await
         .is_ok()
     {
-        return Err(AegisError::Ledger("stale voucher #49 was not rejected!".into()));
+        return Err(AegisError::Ledger(
+            "stale voucher #49 was not rejected!".into(),
+        ));
     }
     if !ledger.verify_full_dag_integrity()? {
-        return Err(AegisError::Ledger("BFT Merkle-DAG integrity check failed".into()));
+        return Err(AegisError::Ledger(
+            "BFT Merkle-DAG integrity check failed".into(),
+        ));
     }
     println!(
         "  [PASS] 50 mikro-kupon tek işlemde tahsil edildi (5000 birim); nonce=50 ve nonce=49 tekrar saldırıları reddedildi ({} ms)\n",

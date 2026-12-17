@@ -127,7 +127,9 @@ impl InProcessRevmServer {
             tx_seq: 0,
         }));
 
-        let app = Router::new().route("/", post(handle_rpc)).with_state(shared);
+        let app = Router::new()
+            .route("/", post(handle_rpc))
+            .with_state(shared);
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let listen_addr = listener.local_addr()?;
         let rpc_url = format!("http://{listen_addr}");
@@ -188,7 +190,7 @@ fn rlp_decode_top_list(buf: &[u8]) -> Result<Vec<Vec<u8>>, String> {
         return Err("empty RLP".into());
     }
     let b0 = buf[0];
-    let (payload_start, payload_len) = if b0 >= 0xc0 && b0 <= 0xf7 {
+    let (payload_start, payload_len) = if (0xc0..=0xf7).contains(&b0) {
         (1usize, (b0 - 0xc0) as usize)
     } else if b0 > 0xf7 {
         let len_len = (b0 - 0xf7) as usize;
@@ -326,7 +328,10 @@ struct DecodedTx {
 fn decode_legacy_eip155_raw_tx(raw: &[u8]) -> Result<DecodedTx, String> {
     let items = rlp_decode_top_list(raw)?;
     if items.len() != 9 {
-        return Err(format!("expected 9 RLP fields in legacy tx, got {}", items.len()));
+        return Err(format!(
+            "expected 9 RLP fields in legacy tx, got {}",
+            items.len()
+        ));
     }
     let _nonce = bytes_to_u64(&items[0]);
     let gas_price = bytes_to_u128(&items[1]);
@@ -515,13 +520,12 @@ fn simulate_call(
     data: Vec<u8>,
 ) -> Result<(u64, Vec<u8>), String> {
     let mut cloned_db = st.db.clone();
-    let caller = from.unwrap_or_else(|| {
-        st.unlocked_accounts
-            .first()
-            .copied()
-            .unwrap_or([0u8; 20])
-    });
-    ensure_funded_if_new(&mut cloned_db, &caller, value.saturating_add(10_000_000_000_000_000));
+    let caller = from.unwrap_or_else(|| st.unlocked_accounts.first().copied().unwrap_or([0u8; 20]));
+    ensure_funded_if_new(
+        &mut cloned_db,
+        &caller,
+        value.saturating_add(10_000_000_000_000_000),
+    );
 
     let mut evm = Evm::builder()
         .with_db(&mut cloned_db)

@@ -181,9 +181,9 @@ pub struct LocalRendezvousServer {
 
 impl LocalRendezvousServer {
     pub async fn start(listen_addr: SocketAddr) -> AegisResult<Self> {
-        let socket = UdpSocket::bind(listen_addr)
-            .await
-            .map_err(|e| AegisError::Network(format!("rendezvous bind {listen_addr} failed: {e}")))?;
+        let socket = UdpSocket::bind(listen_addr).await.map_err(|e| {
+            AegisError::Network(format!("rendezvous bind {listen_addr} failed: {e}"))
+        })?;
         let local_addr = socket
             .local_addr()
             .map_err(|e| AegisError::Network(format!("rendezvous local_addr failed: {e}")))?;
@@ -401,8 +401,12 @@ impl RendezvousClient {
 
     /// Lists all active peers registered on a rendezvous server.
     pub async fn list_peers(server_addr: SocketAddr) -> AegisResult<Vec<PeerRecord>> {
-        match Self::roundtrip(server_addr, &RendezvousMessage::ListPeers, Duration::from_secs(3))
-            .await?
+        match Self::roundtrip(
+            server_addr,
+            &RendezvousMessage::ListPeers,
+            Duration::from_secs(3),
+        )
+        .await?
         {
             RendezvousMessage::ListPeersResponse { peers } => Ok(peers),
             RendezvousMessage::Error { reason } => Err(AegisError::Network(reason)),

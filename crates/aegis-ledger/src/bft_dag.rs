@@ -298,6 +298,7 @@ fn compute_tx_merkle_root(transactions: &[DagTransaction]) -> AegisResult<[u8; 3
     }
     while level.len() > 1 {
         let mut next = Vec::with_capacity(level.len() / 2);
+        #[allow(clippy::chunks_exact_to_as_chunks)]
         for pair in level.chunks_exact(2) {
             next.push(compute_keccak_internal_node(&pair[0], &pair[1]));
         }
@@ -476,15 +477,20 @@ impl BftDagLedger {
 
     /// Queries settled/credited balance for an Ed25519 pubkey or 32-byte `relay_id`.
     pub fn get_balance(&self, pubkey_or_id: &[u8; 32]) -> u128 {
-        self.state.read().balances.get(pubkey_or_id).copied().unwrap_or(0)
+        self.state
+            .read()
+            .balances
+            .get(pubkey_or_id)
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Toggles online status of a specific notary node (`0..num_notaries`) to simulate BFT crashes.
     pub fn set_notary_online(&self, index: usize, online: bool) -> AegisResult<()> {
         let mut notaries = self.notaries.write();
-        let node = notaries.get_mut(index).ok_or_else(|| {
-            AegisError::Ledger(format!("notary index {} out of bounds", index))
-        })?;
+        let node = notaries
+            .get_mut(index)
+            .ok_or_else(|| AegisError::Ledger(format!("notary index {} out of bounds", index)))?;
         node.online = online;
         Ok(())
     }
@@ -546,8 +552,7 @@ impl BftDagLedger {
     pub fn verify_full_dag_integrity(&self) -> AegisResult<bool> {
         let state = self.state.read();
         let notaries = self.notaries.read();
-        let valid_notary_pubs: HashSet<[u8; 32]> =
-            notaries.iter().map(|n| n.ed25519_pub).collect();
+        let valid_notary_pubs: HashSet<[u8; 32]> = notaries.iter().map(|n| n.ed25519_pub).collect();
 
         if state.blocks.is_empty() {
             return Ok(false);
@@ -650,10 +655,17 @@ impl BftDagLedger {
 
     /// Test helper: corrupts a transaction payload in a sealed block without re-signing to test tamper detection.
     #[cfg(test)]
-    pub(crate) fn tamper_block_tx_for_test(&self, height: usize, tx_idx: usize, new_hash: [u8; 32]) {
+    pub(crate) fn tamper_block_tx_for_test(
+        &self,
+        height: usize,
+        tx_idx: usize,
+        new_hash: [u8; 32],
+    ) {
         let mut state = self.state.write();
         if let Some(block) = state.blocks.get_mut(height) {
-            if let Some(DagTransaction::CommitTransfer(ref mut input)) = block.transactions.get_mut(tx_idx) {
+            if let Some(DagTransaction::CommitTransfer(ref mut input)) =
+                block.transactions.get_mut(tx_idx)
+            {
                 input.c_transfer = new_hash;
             }
         }
@@ -736,7 +748,10 @@ impl BftDagLedger {
 
 #[async_trait]
 impl SettlementLedger for BftDagLedger {
-    async fn commit_transfer(&self, input: TransferCommitmentInput) -> AegisResult<SettlementRecord> {
+    async fn commit_transfer(
+        &self,
+        input: TransferCommitmentInput,
+    ) -> AegisResult<SettlementRecord> {
         let now = self.current_timestamp();
         if input.total_chunks == 0 {
             return Err(AegisError::Ledger("total_chunks must be > 0".into()));
@@ -846,9 +861,10 @@ impl SettlementLedger for BftDagLedger {
     ) -> AegisResult<SettlementRecord> {
         let now = self.current_timestamp();
         let mut state = self.state.write();
-        let existing = state.transfers.get(session_id).ok_or_else(|| {
-            AegisError::Ledger(format!("session {} not found", session_id))
-        })?;
+        let existing = state
+            .transfers
+            .get(session_id)
+            .ok_or_else(|| AegisError::Ledger(format!("session {} not found", session_id)))?;
 
         if existing.status != TransferSettlementStatus::Committed {
             return Err(AegisError::InvalidStateTransition {
@@ -864,11 +880,13 @@ impl SettlementLedger for BftDagLedger {
 
         let vk = VerifyingKey::from_bytes(&existing.receiver_pub)
             .map_err(|e| AegisError::Crypto(format!("invalid receiver Ed25519 pubkey: {e}")))?;
-        let sig = Signature::from_slice(&receiver_sig)
-            .map_err(|e| AegisError::Crypto(format!("invalid Ed25519 pre-receipt signature: {e}")))?;
+        let sig = Signature::from_slice(&receiver_sig).map_err(|e| {
+            AegisError::Crypto(format!("invalid Ed25519 pre-receipt signature: {e}"))
+        })?;
         let msg = pre_receipt_signing_bytes(session_id, &existing.r_enc);
-        vk.verify_strict(&msg, &sig)
-            .map_err(|e| AegisError::Crypto(format!("pre-receipt signature verification failed: {e}")))?;
+        vk.verify_strict(&msg, &sig).map_err(|e| {
+            AegisError::Crypto(format!("pre-receipt signature verification failed: {e}"))
+        })?;
 
         let mut next_state = state.clone();
         if let Some(rec) = next_state.transfers.get_mut(session_id) {
@@ -897,9 +915,10 @@ impl SettlementLedger for BftDagLedger {
     ) -> AegisResult<SettlementRecord> {
         let now = self.current_timestamp();
         let mut state = self.state.write();
-        let existing = state.transfers.get(session_id).ok_or_else(|| {
-            AegisError::Ledger(format!("session {} not found", session_id))
-        })?;
+        let existing = state
+            .transfers
+            .get(session_id)
+            .ok_or_else(|| AegisError::Ledger(format!("session {} not found", session_id)))?;
 
         if existing.status != TransferSettlementStatus::PreReceiptSubmitted {
             return Err(AegisError::InvalidStateTransition {
@@ -943,9 +962,10 @@ impl SettlementLedger for BftDagLedger {
         receiver_sig: Vec<u8>,
     ) -> AegisResult<SettlementRecord> {
         let mut state = self.state.write();
-        let existing = state.transfers.get(session_id).ok_or_else(|| {
-            AegisError::Ledger(format!("session {} not found", session_id))
-        })?;
+        let existing = state
+            .transfers
+            .get(session_id)
+            .ok_or_else(|| AegisError::Ledger(format!("session {} not found", session_id)))?;
 
         if existing.status != TransferSettlementStatus::KeyRevealed {
             return Err(AegisError::InvalidStateTransition {
@@ -959,8 +979,9 @@ impl SettlementLedger for BftDagLedger {
         let sig = Signature::from_slice(&receiver_sig)
             .map_err(|e| AegisError::Crypto(format!("invalid fast-confirm signature: {e}")))?;
         let msg = confirm_delivery_signing_bytes(session_id);
-        vk.verify_strict(&msg, &sig)
-            .map_err(|e| AegisError::Crypto(format!("fast-confirm signature verification failed: {e}")))?;
+        vk.verify_strict(&msg, &sig).map_err(|e| {
+            AegisError::Crypto(format!("fast-confirm signature verification failed: {e}"))
+        })?;
 
         let mut next_state = state.clone();
         let (sender_pub, payout) = {
@@ -987,12 +1008,16 @@ impl SettlementLedger for BftDagLedger {
         Ok(updated)
     }
 
-    async fn dispute_delivery(&self, proof: SingleChunkFraudProof) -> AegisResult<SettlementRecord> {
+    async fn dispute_delivery(
+        &self,
+        proof: SingleChunkFraudProof,
+    ) -> AegisResult<SettlementRecord> {
         let now = self.current_timestamp();
         let mut state = self.state.write();
-        let existing = state.transfers.get(&proof.session_id).ok_or_else(|| {
-            AegisError::Ledger(format!("session {} not found", proof.session_id))
-        })?;
+        let existing = state
+            .transfers
+            .get(&proof.session_id)
+            .ok_or_else(|| AegisError::Ledger(format!("session {} not found", proof.session_id)))?;
 
         if existing.status != TransferSettlementStatus::KeyRevealed {
             return Err(AegisError::InvalidStateTransition {
@@ -1004,7 +1029,9 @@ impl SettlementLedger for BftDagLedger {
             .key_revealed_at
             .ok_or_else(|| AegisError::Ledger("missing key_revealed_at timestamp".into()))?;
         if now > revealed_at.saturating_add(existing.t_dispute_window_secs) {
-            return Err(AegisError::Timeout("FairSwap dispute window expired".into()));
+            return Err(AegisError::Timeout(
+                "FairSwap dispute window expired".into(),
+            ));
         }
         let k_file = existing
             .revealed_k_file
@@ -1025,8 +1052,7 @@ impl SettlementLedger for BftDagLedger {
             });
         }
 
-        let recomputed_enc_leaf =
-            compute_keccak_enc_leaf(proof.chunk_idx, &proof.ciphertext_chunk);
+        let recomputed_enc_leaf = compute_keccak_enc_leaf(proof.chunk_idx, &proof.ciphertext_chunk);
         if recomputed_enc_leaf != proof.merkle_proof_enc.leaf_hash {
             return Err(AegisError::IntegrityFailure {
                 chunk_idx: proof.chunk_idx,
@@ -1056,8 +1082,7 @@ impl SettlementLedger for BftDagLedger {
             });
         }
 
-        let decrypted =
-            fairswap_transform_chunk(&k_file, proof.chunk_idx, &proof.ciphertext_chunk);
+        let decrypted = fairswap_transform_chunk(&k_file, proof.chunk_idx, &proof.ciphertext_chunk);
         let actual_plain_leaf = compute_keccak_plain_leaf(proof.chunk_idx, &decrypted);
         if actual_plain_leaf == proof.expected_plain_leaf_hash {
             return Err(AegisError::Ledger(
@@ -1093,9 +1118,10 @@ impl SettlementLedger for BftDagLedger {
     async fn claim_timeout(&self, session_id: &SessionId) -> AegisResult<SettlementRecord> {
         let now = self.current_timestamp();
         let mut state = self.state.write();
-        let existing = state.transfers.get(session_id).ok_or_else(|| {
-            AegisError::Ledger(format!("session {} not found", session_id))
-        })?;
+        let existing = state
+            .transfers
+            .get(session_id)
+            .ok_or_else(|| AegisError::Ledger(format!("session {} not found", session_id)))?;
 
         let mut next_state = state.clone();
         let prior_status = existing.status;
@@ -1162,9 +1188,10 @@ impl SettlementLedger for BftDagLedger {
     async fn finalize_delivery(&self, session_id: &SessionId) -> AegisResult<SettlementRecord> {
         let now = self.current_timestamp();
         let mut state = self.state.write();
-        let existing = state.transfers.get(session_id).ok_or_else(|| {
-            AegisError::Ledger(format!("session {} not found", session_id))
-        })?;
+        let existing = state
+            .transfers
+            .get(session_id)
+            .ok_or_else(|| AegisError::Ledger(format!("session {} not found", session_id)))?;
 
         if existing.status != TransferSettlementStatus::KeyRevealed {
             return Err(AegisError::InvalidStateTransition {
@@ -1240,10 +1267,12 @@ impl SettlementLedger for BftDagLedger {
 
             let vk = VerifyingKey::from_bytes(&v.payer_pubkey)
                 .map_err(|e| AegisError::Crypto(format!("invalid voucher payer pubkey: {e}")))?;
-            let sig = Signature::from_slice(&v.signature)
-                .map_err(|e| AegisError::Crypto(format!("invalid Ed25519 voucher signature: {e}")))?;
-            vk.verify_strict(&v.signing_bytes(), &sig)
-                .map_err(|e| AegisError::Crypto(format!("voucher signature verification failed: {e}")))?;
+            let sig = Signature::from_slice(&v.signature).map_err(|e| {
+                AegisError::Crypto(format!("invalid Ed25519 voucher signature: {e}"))
+            })?;
+            vk.verify_strict(&v.signing_bytes(), &sig).map_err(|e| {
+                AegisError::Crypto(format!("voucher signature verification failed: {e}"))
+            })?;
 
             let key = (v.session_id, v.relay_id);
             let prev_nonce = next_state
@@ -1278,7 +1307,9 @@ impl SettlementLedger for BftDagLedger {
             }
             rec.voucher_pool_remaining -= delta;
 
-            next_state.highest_redeemed_nonce.insert(key, v.voucher_nonce);
+            next_state
+                .highest_redeemed_nonce
+                .insert(key, v.voucher_nonce);
             next_state
                 .highest_redeemed_reward
                 .insert(key, v.cumulative_reward);
@@ -1426,6 +1457,7 @@ impl SettlementLedger for BftDagLedger {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn format_custody_summary(
     mode: &str,
     rec: &SettlementRecord,
@@ -1441,15 +1473,33 @@ pub(crate) fn format_custody_summary(
     out.push_str(&format!("Ledger Mode       : {}\n", mode));
     out.push_str(&format!("Session ID        : 0x{}\n", rec.session_id));
     out.push_str(&format!("Settlement Status : {:?}\n", rec.status));
-    out.push_str(&format!("Integrity Valid   : {} (quorum {}/{})\n", dag_ok, quorum, total_notaries));
-    out.push_str(&format!("C_transfer        : 0x{}\n", hex::encode(rec.c_transfer)));
-    out.push_str(&format!("R_enc             : 0x{}\n", hex::encode(rec.r_enc)));
-    out.push_str(&format!("R_plain           : 0x{}\n", hex::encode(rec.r_plain)));
-    out.push_str(&format!("K_commit          : 0x{}\n", hex::encode(rec.k_commit)));
+    out.push_str(&format!(
+        "Integrity Valid   : {} (quorum {}/{})\n",
+        dag_ok, quorum, total_notaries
+    ));
+    out.push_str(&format!(
+        "C_transfer        : 0x{}\n",
+        hex::encode(rec.c_transfer)
+    ));
+    out.push_str(&format!(
+        "R_enc             : 0x{}\n",
+        hex::encode(rec.r_enc)
+    ));
+    out.push_str(&format!(
+        "R_plain           : 0x{}\n",
+        hex::encode(rec.r_plain)
+    ));
+    out.push_str(&format!(
+        "K_commit          : 0x{}\n",
+        hex::encode(rec.k_commit)
+    ));
     out.push_str(&format!("Total Chunks      : {}\n", rec.total_chunks));
     out.push_str(&format!("Escrow Wei        : {}\n", rec.escrow_payment));
     out.push_str(&format!("Collateral Wei    : {}\n", rec.sender_collateral));
-    out.push_str(&format!("Voucher Pool Rem  : {}\n", rec.voucher_pool_remaining));
+    out.push_str(&format!(
+        "Voucher Pool Rem  : {}\n",
+        rec.voucher_pool_remaining
+    ));
     if let Some(chunk) = rec.dispute_fraud_chunk {
         out.push_str(&format!("Fraud SlashedIdx  : {}\n", chunk));
     }
@@ -1568,11 +1618,23 @@ impl BftLedgerHttpServer {
         Router::new()
             .route("/health", get(handle_health))
             .route("/v1/transfers/commit", post(handle_commit))
-            .route("/v1/transfers/:session_id/pre-receipt", post(handle_pre_receipt))
-            .route("/v1/transfers/:session_id/reveal-key", post(handle_reveal_key))
-            .route("/v1/transfers/:session_id/confirm-fast", post(handle_confirm_fast))
+            .route(
+                "/v1/transfers/:session_id/pre-receipt",
+                post(handle_pre_receipt),
+            )
+            .route(
+                "/v1/transfers/:session_id/reveal-key",
+                post(handle_reveal_key),
+            )
+            .route(
+                "/v1/transfers/:session_id/confirm-fast",
+                post(handle_confirm_fast),
+            )
             .route("/v1/transfers/dispute", post(handle_dispute))
-            .route("/v1/transfers/:session_id/claim-timeout", post(handle_claim_timeout))
+            .route(
+                "/v1/transfers/:session_id/claim-timeout",
+                post(handle_claim_timeout),
+            )
             .route("/v1/transfers/:session_id/finalize", post(handle_finalize))
             .route("/v1/vouchers/redeem-batch", post(handle_redeem_vouchers))
             .route("/v1/transfers/:session_id", get(handle_get_transfer))
@@ -1730,8 +1792,11 @@ async fn handle_balance(
     Path(pubkey_hex): Path<String>,
 ) -> Result<Json<BalanceResponse>, ApiError> {
     let clean = pubkey_hex.strip_prefix("0x").unwrap_or(&pubkey_hex);
-    let raw = hex::decode(clean)
-        .map_err(|e| ApiError(AegisError::Serialization(format!("invalid pubkey hex: {e}"))))?;
+    let raw = hex::decode(clean).map_err(|e| {
+        ApiError(AegisError::Serialization(format!(
+            "invalid pubkey hex: {e}"
+        )))
+    })?;
     if raw.len() != 32 {
         return Err(ApiError(AegisError::Serialization(
             "expected 32-byte pubkey hex".into(),
@@ -1756,7 +1821,10 @@ impl BftLedgerHttpClient {
     pub fn new(base_url: impl Into<String>) -> Self {
         let base = base_url.into().trim_end_matches('/').to_string();
         let mut builder = reqwest::Client::builder();
-        if base.contains("://127.0.0.1") || base.contains("://localhost") || base.contains("://[::1]") {
+        if base.contains("://127.0.0.1")
+            || base.contains("://localhost")
+            || base.contains("://[::1]")
+        {
             builder = builder.no_proxy();
         }
         Self {
@@ -1778,7 +1846,11 @@ impl BftLedgerHttpClient {
     pub async fn get_balance(&self, pubkey: &[u8; 32]) -> AegisResult<u128> {
         let resp = self
             .http
-            .get(format!("{}/v1/balances/{}", self.base_url, hex::encode(pubkey)))
+            .get(format!(
+                "{}/v1/balances/{}",
+                self.base_url,
+                hex::encode(pubkey)
+            ))
             .send()
             .await
             .map_err(|e| AegisError::Network(format!("balance request failed: {e}")))?;
@@ -1822,7 +1894,10 @@ impl BftLedgerHttpClient {
 
 #[async_trait]
 impl SettlementLedger for BftLedgerHttpClient {
-    async fn commit_transfer(&self, input: TransferCommitmentInput) -> AegisResult<SettlementRecord> {
+    async fn commit_transfer(
+        &self,
+        input: TransferCommitmentInput,
+    ) -> AegisResult<SettlementRecord> {
         let resp = self
             .http
             .post(format!("{}/v1/transfers/commit", self.base_url))
@@ -1887,7 +1962,10 @@ impl SettlementLedger for BftLedgerHttpClient {
         Self::parse_response(resp).await
     }
 
-    async fn dispute_delivery(&self, proof: SingleChunkFraudProof) -> AegisResult<SettlementRecord> {
+    async fn dispute_delivery(
+        &self,
+        proof: SingleChunkFraudProof,
+    ) -> AegisResult<SettlementRecord> {
         let resp = self
             .http
             .post(format!("{}/v1/transfers/dispute", self.base_url))
@@ -2000,6 +2078,7 @@ mod tests {
         for _ in 0..depth {
             siblings.push(level[idx ^ 1]);
             let mut next = Vec::with_capacity(level.len() / 2);
+            #[allow(clippy::chunks_exact_to_as_chunks)]
             for pair in level.chunks_exact(2) {
                 next.push(compute_keccak_internal_node(&pair[0], &pair[1]));
             }
@@ -2066,7 +2145,10 @@ mod tests {
             .sign(&pre_receipt_signing_bytes(&sid, &r_enc))
             .to_bytes()
             .to_vec();
-        let err = ledger.submit_pre_receipt(&sid, sig.clone()).await.unwrap_err();
+        let err = ledger
+            .submit_pre_receipt(&sid, sig.clone())
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("quorum"));
 
         // Restore quorum
@@ -2243,7 +2325,10 @@ mod tests {
         };
         v50.signature = sender_sk.sign(&v50.signing_bytes()).to_bytes().to_vec();
 
-        let receipt = client.redeem_vouchers_batch(vec![v50.clone()]).await.unwrap();
+        let receipt = client
+            .redeem_vouchers_batch(vec![v50.clone()])
+            .await
+            .unwrap();
         assert_eq!(receipt.total_payout_wei, 2_500);
         assert_eq!(client.get_balance(&relay_id).await.unwrap(), 2_500);
 

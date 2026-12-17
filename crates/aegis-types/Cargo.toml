@@ -12,3 +12,5 @@ thiserror.workspace = true
 zeroize.workspace = true
 blake3.workspace = true
 sha3.workspace = true
+bincode.workspace = true
+base64.workspace = true

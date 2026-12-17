@@ -1,5 +1,10 @@
 //! Axum HTTP server, routes, and background TTL zeroize reaper for `aegis-relay`.
 
+use crate::circuit::{
+    CircuitCloseRequest, CircuitCloseResponse, CircuitRecvResponse, CircuitRelayHub,
+    CircuitReservation, CircuitReserveRequest, CircuitRole, CircuitSendRequest,
+    CircuitSendResponse, DEFAULT_MAX_CIRCUIT_BYTES, DEFAULT_MAX_CIRCUIT_FRAMES,
+};
 use crate::storage::{PurgeOutcome, RelayStorage};
 use crate::vouchers::VoucherBook;
 use aegis_types::{
@@ -7,7 +12,7 @@ use aegis_types::{
     SecretKeyProfile, TransferManifest,
 };
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path as AxumPath, State};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -85,9 +90,16 @@ pub struct RelayAppState {
     pub relay_evm_addr: [u8; 20],
     pub storage: Arc<RelayStorage>,
     pub vouchers: Arc<VoucherBook>,
+    pub circuits: Arc<CircuitRelayHub>,
+    pub in_memory_only: bool,
+    pub require_vouchers: bool,
 }
 
 impl RelayAppState {
+    pub fn is_ephemeral(&self) -> bool {
+        self.in_memory_only && !self.require_vouchers
+    }
+
     pub fn drain_settleable_vouchers(&self) -> Vec<BandwidthVoucher> {
         self.vouchers.drain_settleable_vouchers()
     }
@@ -133,6 +145,14 @@ impl RelayHandle {
         &self.state
     }
 
+    /// Waits up to `timeout` for `mailbox_id` to be purged via `PurgeToken` (or TTL reaper).
+    pub async fn wait_for_mailbox_purge(&self, mailbox_id: &MailboxId, timeout: Duration) -> bool {
+        self.state
+            .storage
+            .wait_for_mailbox_purge(mailbox_id, timeout)
+            .await
+    }
+
     pub async fn shutdown(mut self) -> AegisResult<()> {
         if let Some(tx) = self.reaper_shutdown.take() {
             let _ = tx.send(());
@@ -151,24 +171,94 @@ pub struct BlindRelayServer;
 
 impl BlindRelayServer {
     pub async fn start(config: RelayConfig) -> AegisResult<RelayHandle> {
-        let relay_id = config.relay_profile.public_bundle.node_id();
-        let relay_evm_addr = config.relay_profile.public_bundle.evm_address;
-        let storage = Arc::new(RelayStorage::new(
-            config.storage_dir,
-            config.max_storage_bytes,
+        Self::start_with_mode(config, false, true).await
+    }
+
+    /// Starts a `BlindRelayServer` with explicit RAM-only and voucher-requirement controls.
+    pub async fn start_with_mode(
+        config: RelayConfig,
+        in_memory_only: bool,
+        require_vouchers: bool,
+    ) -> AegisResult<RelayHandle> {
+        let storage = if in_memory_only {
+            Arc::new(RelayStorage::new_ephemeral(
+                config.max_storage_bytes,
+                config.default_ttl_secs,
+            ))
+        } else {
+            Arc::new(RelayStorage::new(
+                config.storage_dir.clone(),
+                config.max_storage_bytes,
+                config.default_ttl_secs,
+            )?)
+        };
+        Self::start_with_storage(
+            config.listen_addr,
             config.default_ttl_secs,
-        )?);
+            config.reaper_interval,
+            config.relay_profile,
+            storage,
+            in_memory_only,
+            require_vouchers,
+        )
+        .await
+    }
+
+    /// Starts a RAM-only, zero-voucher ephemeral relay for Lite Mode (`--mode ephemeral`).
+    pub async fn start_ephemeral(
+        listen_addr: SocketAddr,
+        max_storage_bytes: u64,
+        default_ttl_secs: u64,
+        reaper_interval: Duration,
+        relay_profile: SecretKeyProfile,
+    ) -> AegisResult<RelayHandle> {
+        let storage = Arc::new(RelayStorage::new_ephemeral(
+            max_storage_bytes,
+            default_ttl_secs,
+        ));
+        Self::start_with_storage(
+            listen_addr,
+            default_ttl_secs,
+            reaper_interval,
+            relay_profile,
+            storage,
+            true,
+            false,
+        )
+        .await
+    }
+
+    async fn start_with_storage(
+        listen_addr: SocketAddr,
+        default_ttl_secs: u64,
+        reaper_interval: Duration,
+        relay_profile: SecretKeyProfile,
+        storage: Arc<RelayStorage>,
+        in_memory_only: bool,
+        require_vouchers: bool,
+    ) -> AegisResult<RelayHandle> {
+        let relay_id = relay_profile.public_bundle.node_id();
+        let relay_evm_addr = relay_profile.public_bundle.evm_address;
         let vouchers = Arc::new(VoucherBook::new(relay_id, relay_evm_addr));
+        let circuits = Arc::new(CircuitRelayHub::new(
+            relay_id,
+            default_ttl_secs,
+            DEFAULT_MAX_CIRCUIT_BYTES,
+            DEFAULT_MAX_CIRCUIT_FRAMES,
+        ));
         let state = Arc::new(RelayAppState {
             relay_id,
             relay_evm_addr,
             storage: Arc::clone(&storage),
             vouchers,
+            circuits: Arc::clone(&circuits),
+            in_memory_only,
+            require_vouchers,
         });
 
-        let listener = tokio::net::TcpListener::bind(config.listen_addr)
+        let listener = tokio::net::TcpListener::bind(listen_addr)
             .await
-            .map_err(|e| AegisError::Relay(format!("relay bind {} failed: {e}", config.listen_addr)))?;
+            .map_err(|e| AegisError::Relay(format!("relay bind {listen_addr} failed: {e}")))?;
         let addr = listener
             .local_addr()
             .map_err(|e| AegisError::Relay(format!("relay local_addr failed: {e}")))?;
@@ -178,7 +268,8 @@ impl BlindRelayServer {
         let (reaper_shutdown_tx, mut reaper_shutdown_rx) = oneshot::channel::<()>();
 
         let reaper_storage = Arc::clone(&storage);
-        let interval_dur = config.reaper_interval.max(Duration::from_millis(25));
+        let reaper_circuits = Arc::clone(&circuits);
+        let interval_dur = reaper_interval.max(Duration::from_millis(25));
         let reaper_task = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval_dur);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -189,6 +280,7 @@ impl BlindRelayServer {
                     }
                     _ = ticker.tick() => {
                         let _ = reaper_storage.sweep_expired();
+                        let _ = reaper_circuits.sweep_expired();
                     }
                 }
             }
@@ -224,6 +316,10 @@ impl BlindRelayServer {
             .route("/v1/mailbox/:mailbox_hex/purge", post(handle_purge_mailbox))
             .route("/v1/voucher", post(handle_submit_voucher))
             .route("/v1/vouchers/highest", get(handle_get_highest_vouchers))
+            .route("/v1/circuit/reserve", post(handle_circuit_reserve))
+            .route("/v1/circuit/:circuit_id/send", post(handle_circuit_send))
+            .route("/v1/circuit/:circuit_id/recv", get(handle_circuit_recv))
+            .route("/v1/circuit/:circuit_id/close", post(handle_circuit_close))
             .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
             .layer(CorsLayer::permissive())
             .with_state(state)
@@ -264,7 +360,10 @@ impl IntoResponse for RelayHttpError {
     }
 }
 
-fn decode_body<T: serde::de::DeserializeOwned>(headers: &HeaderMap, bytes: &Bytes) -> AegisResult<T> {
+fn decode_body<T: serde::de::DeserializeOwned>(
+    headers: &HeaderMap,
+    bytes: &Bytes,
+) -> AegisResult<T> {
     let is_bincode = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -317,21 +416,41 @@ async fn handle_upload_shard(
     body: Bytes,
 ) -> Result<Json<ShardUploadResponse>, RelayHttpError> {
     let mailbox_id = MailboxId::from_hex(&mailbox_hex)?;
-    let req: ShardUploadRequest = decode_body(&headers, &body)?;
+    if state.require_vouchers {
+        let req: ShardUploadRequest = decode_body(&headers, &body)?;
 
-    // Validate shard integrity, expiry, purge state, and storage capacity BEFORE recording voucher
-    state.storage.precheck_shard_upload(mailbox_id, &req.shard)?;
+        // Validate shard integrity, expiry, purge state, and storage capacity BEFORE recording voucher
+        state
+            .storage
+            .precheck_shard_upload(mailbox_id, &req.shard)?;
 
-    // Verify and record cumulative BandwidthVoucher (rejects expired, invalid sig, or lower/replayed nonce)
-    let accepted_voucher = state.vouchers.submit_voucher(req.voucher)?;
-    let stored_bytes = state.storage.store_shard(mailbox_id, &req.shard)?;
+        // Verify and record cumulative BandwidthVoucher (rejects expired, invalid sig, or lower/replayed nonce)
+        let accepted_voucher = state.vouchers.submit_voucher(req.voucher)?;
+        let stored_bytes = state.storage.store_shard(mailbox_id, &req.shard)?;
 
-    Ok(Json(ShardUploadResponse {
-        mailbox_id,
-        shard_index: req.shard.shard_index,
-        stored_bytes,
-        voucher_nonce: accepted_voucher.voucher_nonce,
-    }))
+        Ok(Json(ShardUploadResponse {
+            mailbox_id,
+            shard_index: req.shard.shard_index,
+            stored_bytes,
+            voucher_nonce: accepted_voucher.voucher_nonce,
+        }))
+    } else {
+        // Ephemeral Lite Mode: accept either ShardUploadRequest (with optional dummy voucher)
+        // or bare EncryptedShard without enforcing cumulative voucher validation, while STILL
+        // enforcing BLAKE3 digest, ephemeral Ed25519 signature, TTL, capacity, and PurgeToken.
+        let (shard, voucher_nonce) = match decode_body::<ShardUploadRequest>(&headers, &body) {
+            Ok(req) => (req.shard, req.voucher.voucher_nonce),
+            Err(_) => (decode_body::<EncryptedShard>(&headers, &body)?, 0),
+        };
+        state.storage.precheck_shard_upload(mailbox_id, &shard)?;
+        let stored_bytes = state.storage.store_shard(mailbox_id, &shard)?;
+        Ok(Json(ShardUploadResponse {
+            mailbox_id,
+            shard_index: shard.shard_index,
+            stored_bytes,
+            voucher_nonce,
+        }))
+    }
 }
 
 async fn handle_get_shards(
@@ -373,4 +492,52 @@ async fn handle_get_highest_vouchers(
     State(state): State<Arc<RelayAppState>>,
 ) -> Json<Vec<BandwidthVoucher>> {
     Json(state.vouchers.highest_vouchers())
+}
+
+#[derive(Debug, Deserialize)]
+struct CircuitRecvQuery {
+    role: CircuitRole,
+    #[serde(default)]
+    wait_ms: Option<u64>,
+}
+
+async fn handle_circuit_reserve(
+    State(state): State<Arc<RelayAppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<CircuitReservation>, RelayHttpError> {
+    let req: CircuitReserveRequest = decode_body(&headers, &body)?;
+    Ok(Json(state.circuits.reserve(req)?))
+}
+
+async fn handle_circuit_send(
+    State(state): State<Arc<RelayAppState>>,
+    AxumPath(circuit_id): AxumPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<CircuitSendResponse>, RelayHttpError> {
+    let req: CircuitSendRequest = decode_body(&headers, &body)?;
+    Ok(Json(state.circuits.send_frame(&circuit_id, req)?))
+}
+
+async fn handle_circuit_recv(
+    State(state): State<Arc<RelayAppState>>,
+    AxumPath(circuit_id): AxumPath<String>,
+    Query(query): Query<CircuitRecvQuery>,
+) -> Result<Json<CircuitRecvResponse>, RelayHttpError> {
+    let res = state
+        .circuits
+        .recv_frames(&circuit_id, query.role, query.wait_ms.unwrap_or(0))
+        .await?;
+    Ok(Json(res))
+}
+
+async fn handle_circuit_close(
+    State(state): State<Arc<RelayAppState>>,
+    AxumPath(circuit_id): AxumPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<CircuitCloseResponse>, RelayHttpError> {
+    let req: CircuitCloseRequest = decode_body(&headers, &body)?;
+    Ok(Json(state.circuits.close_circuit(&circuit_id, req)?))
 }

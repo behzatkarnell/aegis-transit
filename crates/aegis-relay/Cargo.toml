@@ -17,7 +17,6 @@ bincode.workspace = true
 hex.workspace = true
 blake3.workspace = true
 ed25519-dalek.workspace = true
-k256.workspace = true
 dashmap.workspace = true
 parking_lot.workspace = true
 zeroize.workspace = true

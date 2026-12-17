@@ -74,9 +74,7 @@ pub fn encode_encrypted_shards(
 
     let mut eph_seed = Zeroizing::new([0u8; 32]);
     OsRng.fill_bytes(&mut *eph_seed);
-    let eph_pub = SigningKey::from_bytes(&eph_seed)
-        .verifying_key()
-        .to_bytes();
+    let eph_pub = SigningKey::from_bytes(&eph_seed).verifying_key().to_bytes();
 
     let mailbox_id = derive_blind_mailbox_id(k_env, &session_id);
     let purge_commit = compute_purge_commitment(purge_secret);
@@ -175,7 +173,9 @@ pub fn reconstruct_encrypted_stream(available_shards: &[EncryptedShard]) -> Aegi
         .checked_add(m)
         .ok_or_else(|| AegisError::Erasure("shard count overflow".into()))?;
     if k == 0 || m == 0 || total > 256 {
-        return Err(AegisError::Erasure("invalid Reed-Solomon parameters".into()));
+        return Err(AegisError::Erasure(
+            "invalid Reed-Solomon parameters".into(),
+        ));
     }
 
     let mut opt_shards: Vec<Option<Vec<u8>>> = vec![None; total];
@@ -261,8 +261,9 @@ pub fn verify_purge_token(token: &PurgeToken, expected_purge_commit: &[u8; 32]) 
 
 /// Serializes ordered encrypted FairSwap chunks into a single byte stream for Reed-Solomon sharding.
 pub fn serialize_encrypted_chunks(chunks: &[Vec<u8>]) -> AegisResult<Vec<u8>> {
-    bincode::serialize(chunks)
-        .map_err(|e| AegisError::Serialization(format!("failed to serialize encrypted chunks: {e}")))
+    bincode::serialize(chunks).map_err(|e| {
+        AegisError::Serialization(format!("failed to serialize encrypted chunks: {e}"))
+    })
 }
 
 /// Deserializes a reconstructed encrypted byte stream back into ordered encrypted chunks.
@@ -303,15 +304,9 @@ mod tests {
 
         // Non-aligned stream length to exercise padding and exact truncation
         let payload: Vec<u8> = (0..131_077).map(|i| ((i * 31 + 7) & 0xff) as u8).collect();
-        let shards = encode_encrypted_shards(
-            &payload,
-            config,
-            session_id,
-            &k_env,
-            &purge_secret,
-            ttl,
-        )
-        .expect("encode RS(6, 4)");
+        let shards =
+            encode_encrypted_shards(&payload, config, session_id, &k_env, &purge_secret, ttl)
+                .expect("encode RS(6, 4)");
         assert_eq!(shards.len(), 10);
 
         for s in &shards {
@@ -359,7 +354,8 @@ mod tests {
         let session_id = SessionId([0x88; 32]);
         let k_env = [0x99; 32];
         let purge_secret = [0xde; 32];
-        let payload = b"Sensitive FairSwap encrypted stream payload for blind relay transit".repeat(64);
+        let payload =
+            b"Sensitive FairSwap encrypted stream payload for blind relay transit".repeat(64);
 
         let shards = encode_encrypted_shards(
             &payload,

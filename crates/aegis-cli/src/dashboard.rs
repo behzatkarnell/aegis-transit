@@ -506,7 +506,10 @@ async fn api_start_transfer(
             &mut timeline,
             4,
             "completed",
-            format!("Direct QUIC TLS 1.3 Ed25519 stream from {}", s_quic.local_addr()),
+            format!(
+                "Direct QUIC TLS 1.3 Ed25519 stream from {}",
+                s_quic.local_addr()
+            ),
             "QUIC Peer",
             s_quic.node_id().to_hex(),
             t4.elapsed().as_millis(),
@@ -1076,7 +1079,9 @@ fn parse_vec_flex(v: &Value) -> AegisResult<Vec<u8>> {
     if let Some(arr) = v.as_array() {
         return Ok(arr.iter().map(|x| x.as_u64().unwrap_or(0) as u8).collect());
     }
-    Err(AegisError::Serialization("invalid byte vector field".into()))
+    Err(AegisError::Serialization(
+        "invalid byte vector field".into(),
+    ))
 }
 
 async fn api_audit_verify(
@@ -1092,10 +1097,7 @@ async fn api_audit_verify(
     let parsed_proof: AegisResult<ZkDeliveryProof> = serde_json::from_value(cert_val.clone())
         .or_else(|_| {
             Ok(ZkDeliveryProof {
-                version: cert_val
-                    .get("version")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(1) as u16,
+                version: cert_val.get("version").and_then(Value::as_u64).unwrap_or(1) as u16,
                 session_id: SessionId(parse_bytes32_flex(
                     cert_val.get("session_id").unwrap_or(&Value::Null),
                 )?),
@@ -1138,7 +1140,9 @@ async fn api_audit_verify(
             )
             .is_ok();
             let snark_ok = verify_zk_delivery_proof(&proof, expected_c).unwrap_or(false);
-            let c_match = expected_c.map(|c| c == &proof.c_transfer).unwrap_or(snark_ok);
+            let c_match = expected_c
+                .map(|c| c == &proof.c_transfer)
+                .unwrap_or(snark_ok);
 
             Json(json!({
                 "valid": snark_ok && pre_sig_ok && c_match,

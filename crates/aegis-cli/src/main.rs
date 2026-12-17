@@ -1,11 +1,18 @@
 //! `aegis` — Bilingual (TR/EN) CLI & Local Daemon Bridge for AegisTransit.
 
+use aegis_cli::bench::{run_bench_cli, BenchOptions};
 use aegis_cli::bundle::{
     default_session_dir, load_offer_bundle, load_sender_vault, prepare_zk_bound_transfer,
     save_offer_bundle, save_sender_vault, SenderSessionSecretVault, TransitOfferBundle,
 };
 use aegis_cli::dashboard::run_dashboard_server;
 use aegis_cli::demo::run_demo_chaos;
+use aegis_cli::lite::{
+    run_lite_receive, run_lite_send, LiteReceiveOptions, LiteSendOptions, LiteTransport,
+};
+use aegis_cli::nat_cli::{
+    prepare_receive_nat, prepare_relay_nat, prepare_send_nat, NatTraversalArg,
+};
 use aegis_crypto::{
     decrypt_and_verify_chunks, decrypt_metadata, generate_key_profile, hybrid_decapsulate,
     sign_pre_receipt, sign_pre_receipt_evm, verify_manifest, KeccakMerkleTree,
@@ -14,15 +21,13 @@ use aegis_erasure::{
     derive_blind_mailbox_id, encode_encrypted_shards, reconstruct_encrypted_stream,
 };
 use aegis_ledger::{
-    BftDagLedger, BftLedgerHttpClient, BftLedgerHttpServer, EvmLedgerClient,
-    SettlementLedger,
+    BftDagLedger, BftLedgerHttpClient, BftLedgerHttpServer, EvmLedgerClient, SettlementLedger,
 };
 use aegis_net::{HostedSession, QuicTransferNode};
 use aegis_relay::{BlindRelayServer, RelayConfig, RelaySwarmClient};
 use aegis_types::{
     AegisError, AegisResult, ErasureCodingConfig, FileMetadataPlain, PublicKeyBundle, PurgeToken,
-    SecretKeyProfile, TransferCommitmentInput, TransferSettlementStatus,
-    ZkDeliveryProof,
+    SecretKeyProfile, TransferCommitmentInput, TransferSettlementStatus, ZkDeliveryProof,
 };
 use aegis_zk::{generate_zk_delivery_proof, verify_zk_delivery_proof};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -74,19 +79,25 @@ enum Commands {
         action: LedgerCommands,
     },
 
-    /// Dosyayı şifreler, ZK taahhüdünü zincire yazar ve atomik P2P/kör röle aktarımı yapar / Verifiable FairSwap send
+    /// Dosyayı şifreler, ZK taahhüdünü zincire yazar ve atomik P2P/kör röle aktarımı yapar / Verifiable FairSwap or Lite Mode send
     Send {
         /// Gönderilecek dosya yolu / Input file path
         file_path: PathBuf,
         /// Alıcının açık anahtar demeti JSON dosyası / Receiver public key bundle JSON path
         #[arg(long)]
-        to: PathBuf,
+        to: Option<PathBuf>,
         /// Gönderici gizli profil JSON dosyası (verilmezse geçici üretilir) / Optional sender profile JSON
         #[arg(long)]
         from: Option<PathBuf>,
-        /// Aktarım modu: direct | relay-swarm | auto / Transit routing mode
+        /// Aktarım modu: ephemeral | fairswap | direct | relay-swarm | auto / Transit mode
         #[arg(long, value_enum, default_value_t = SendModeArg::Auto)]
         mode: SendModeArg,
+        /// Taşıma katmanı seçimi: auto | direct | relay-swarm / Transport routing override
+        #[arg(long, value_enum, default_value_t = TransportArg::Auto)]
+        transport: TransportArg,
+        /// Geçici modda gömülü RAM-only yerel röle başlatır / Spawn embedded RAM-only local relay
+        #[arg(long, default_value_t = false)]
+        local_relay: bool,
         /// Reed-Solomon (k,m) şerit yapılandırması, ör. 6,4 / Reed-Solomon k,m shards
         #[arg(long, default_value = "6,4")]
         rs: String,
@@ -108,24 +119,42 @@ enum Commands {
         /// Virgülle ayrılmış kör röle URL listesi / Comma-separated blind relay URLs
         #[arg(long)]
         relays: Option<String>,
-        /// Doğrudan QUIC dinleme adresi / Direct QUIC listen socket address
+        /// Doğrudan QUIC dinleme adresi veya multiaddr / Direct QUIC listen socket address or multiaddr
         #[arg(long, default_value = "127.0.0.1:0")]
-        listen: SocketAddr,
-        /// Oturum teklif paketi çıktı yolu / Optional session offer bundle output JSON
+        listen: String,
+        /// NAT geçiş politikası: auto | direct | relay-only / NAT traversal policy
+        #[arg(long, value_enum, default_value_t = NatTraversalArg::Auto)]
+        nat_traversal: NatTraversalArg,
+        /// Bootstrap düğüm / röle multiaddr adresi / Optional bootstrap multiaddr (repeatable)
+        #[arg(long)]
+        bootstrap: Vec<String>,
+        /// Oturum teklif paketi veya bilet çıktı yolu / Optional session offer bundle or ticket output path
         #[arg(long)]
         session_out: Option<PathBuf>,
-        /// Doğrudan QUIC modunda alıcıyı bekleme süresi (saniye) / Seconds to wait for live QUIC receiver
-        #[arg(long, default_value_t = 2)]
-        wait_secs: u64,
+        /// Alıcı / PurgeToken bekleme süresi (saniye) / Seconds to wait for receiver or PurgeToken
+        #[arg(long)]
+        wait_secs: Option<u64>,
     },
 
-    /// Parçaları doğrulanabilir akışla indirir, ön-imza atar, çözer veya sahtekâr göndericiyi slash eder / FairSwap receive
+    /// Parçaları doğrulanabilir akışla indirir ve çözer / Receive via FairSwap session or Lite Mode ticket
     Receive {
         /// Oturum kimliği (hex) veya teklif dosyası yolu / Session ID hex or offer bundle JSON path
         #[arg(long)]
-        session: String,
-        /// Çıktı klasörü / Target output directory
+        session: Option<String>,
+        /// Lite Mode aktarım bileti (`aegis1...`) / Lite Mode AegisTransferTicket string
         #[arg(long)]
+        ticket: Option<String>,
+        /// Kör posta kutusu kimliği (hex) / Blind mailbox ID hex
+        #[arg(long)]
+        mailbox: Option<String>,
+        /// Virgülle ayrılmış kör röle URL listesi / Comma-separated blind relay URLs
+        #[arg(long)]
+        relays: Option<String>,
+        /// Aktarım modu: ephemeral | fairswap / Receive mode
+        #[arg(long, value_enum)]
+        mode: Option<ReceiveModeArg>,
+        /// Çıktı klasörü veya dosya yolu / Target output directory or file path
+        #[arg(long, alias = "output")]
         out: PathBuf,
         /// Alıcı gizli profil JSON dosyası / Receiver secret profile JSON path
         #[arg(long)]
@@ -133,6 +162,12 @@ enum Commands {
         /// Uzak defter URL'si / Optional BFT or EVM ledger URL override
         #[arg(long)]
         ledger_url: Option<String>,
+        /// NAT geçiş politikası: auto | direct | relay-only / NAT traversal policy
+        #[arg(long, value_enum, default_value_t = NatTraversalArg::Auto)]
+        nat_traversal: NatTraversalArg,
+        /// Bootstrap düğüm / röle multiaddr adresi / Optional bootstrap multiaddr (repeatable)
+        #[arg(long)]
+        bootstrap: Vec<String>,
     },
 
     /// Sıfır-Bilgi Teslimat Sertifikası (.zkp) üretir ve doğrular / Zero-Knowledge Proof-of-Delivery auditor tools
@@ -153,6 +188,22 @@ enum Commands {
         #[arg(long)]
         static_dir: Option<PathBuf>,
     },
+
+    /// Kriptografik ve uçtan uca aktarım performans kıyaslamalarını çalıştırır / Run throughput & crypto benchmarks
+    Bench {
+        /// Kıyaslanacak dosya boyutları (virgülle ayrılmış) / Comma-separated payload sizes
+        #[arg(long, default_value = "10MB,100MB,1GB")]
+        sizes: String,
+        /// Modlar: ephemeral,fairswap / Comma-separated transit modes
+        #[arg(long, default_value = "ephemeral,fairswap")]
+        mode: String,
+        /// JSON rapor çıktı yolu / Optional JSON report output path
+        #[arg(long)]
+        output_json: Option<PathBuf>,
+        /// Markdown rapor çıktı yolu / Optional Markdown report output path
+        #[arg(long)]
+        output_md: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -160,13 +211,21 @@ enum RelayCommands {
     /// Kör Geçici Röle sunucusunu başlatır / Start Blind Ephemeral Relay server
     Start {
         #[arg(long, default_value = "0.0.0.0:9001")]
-        listen: SocketAddr,
+        listen: String,
         #[arg(long, default_value = "./relay1")]
         storage_dir: PathBuf,
         #[arg(long, default_value_t = 10)]
         max_gb: u64,
         #[arg(long, default_value_t = 86_400)]
         ttl_secs: u64,
+        #[arg(long, value_enum, default_value_t = RelayModeArg::FairSwap)]
+        mode: RelayModeArg,
+        /// NAT geçiş politikası: auto | direct | relay-only / NAT traversal policy
+        #[arg(long, value_enum, default_value_t = NatTraversalArg::Auto)]
+        nat_traversal: NatTraversalArg,
+        /// Bootstrap düğüm / röle multiaddr adresi / Optional bootstrap multiaddr (repeatable)
+        #[arg(long)]
+        bootstrap: Vec<String>,
     },
 }
 
@@ -200,9 +259,33 @@ enum AuditCommands {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 enum SendModeArg {
+    Ephemeral,
+    #[value(name = "fairswap", alias = "fair-swap")]
+    FairSwap,
     Direct,
     RelaySwarm,
     Auto,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum TransportArg {
+    Auto,
+    Direct,
+    RelaySwarm,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum ReceiveModeArg {
+    Ephemeral,
+    #[value(name = "fairswap", alias = "fair-swap")]
+    FairSwap,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum RelayModeArg {
+    Ephemeral,
+    #[value(name = "fairswap", alias = "fair-swap")]
+    FairSwap,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
@@ -336,26 +419,54 @@ async fn main() -> anyhow::Result<()> {
                     storage_dir,
                     max_gb,
                     ttl_secs,
+                    mode,
+                    nat_traversal,
+                    bootstrap,
                 },
         } => {
-            std::fs::create_dir_all(&storage_dir)?;
+            let listen_addr = prepare_relay_nat(&listen, nat_traversal, &bootstrap).await?;
             let relay_profile = generate_key_profile()?;
-            let handle = BlindRelayServer::start(RelayConfig {
-                listen_addr: listen,
-                storage_dir: storage_dir.clone(),
-                max_storage_bytes: max_gb.saturating_mul(1024 * 1024 * 1024),
-                default_ttl_secs: ttl_secs,
-                reaper_interval: Duration::from_secs(10),
-                relay_profile: relay_profile.clone(),
-            })
-            .await?;
+            let max_bytes = max_gb.saturating_mul(1024 * 1024 * 1024);
+            let handle = match mode {
+                RelayModeArg::Ephemeral => {
+                    BlindRelayServer::start_ephemeral(
+                        listen_addr,
+                        max_bytes,
+                        ttl_secs,
+                        Duration::from_secs(10),
+                        relay_profile.clone(),
+                    )
+                    .await?
+                }
+                RelayModeArg::FairSwap => {
+                    std::fs::create_dir_all(&storage_dir)?;
+                    BlindRelayServer::start(RelayConfig {
+                        listen_addr,
+                        storage_dir: storage_dir.clone(),
+                        max_storage_bytes: max_bytes,
+                        default_ttl_secs: ttl_secs,
+                        reaper_interval: Duration::from_secs(10),
+                        relay_profile: relay_profile.clone(),
+                    })
+                    .await?
+                }
+            };
             println!("==================================================================");
             println!(" [TR] Kör Geçici Röle (Blind Ephemeral Relay) Aktif!");
             println!(" [EN] Blind Ephemeral Relay Listening!");
             println!("------------------------------------------------------------------");
             println!(" Endpoint   : {}", handle.base_url());
             println!(" RelayId    : {}", relay_profile.public_bundle.node_id());
-            println!(" Storage    : {} (Max: {} GiB, TTL: {}s)", storage_dir.display(), max_gb, ttl_secs);
+            if mode == RelayModeArg::Ephemeral {
+                println!(" Mode       : Ephemeral RAM-only (zero disk, zero vouchers, Max: {} GiB, TTL: {}s)", max_gb, ttl_secs);
+            } else {
+                println!(
+                    " Storage    : {} (Max: {} GiB, TTL: {}s)",
+                    storage_dir.display(),
+                    max_gb,
+                    ttl_secs
+                );
+            }
             println!("==================================================================");
             tokio::signal::ctrl_c().await?;
             println!("\n[TR/EN] Röle güvenli şekilde kapatılıyor / Shutting down blind relay...");
@@ -386,6 +497,8 @@ async fn main() -> anyhow::Result<()> {
             to,
             from,
             mode,
+            transport,
+            local_relay,
             rs,
             ledger,
             price,
@@ -394,26 +507,92 @@ async fn main() -> anyhow::Result<()> {
             evm_contract,
             relays,
             listen,
+            nat_traversal,
+            bootstrap,
             session_out,
             wait_secs,
         } => {
+            let rs_cfg = parse_rs_arg(&rs)?;
+            let mut parsed_relays: Vec<String> = relays
+                .as_deref()
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect();
+            let (listen_addr, force_relay_only) =
+                prepare_send_nat(&listen, nat_traversal, &bootstrap, &mut parsed_relays).await?;
+
+            if mode == SendModeArg::Ephemeral {
+                let receiver_pub = match to {
+                    Some(ref p) => Some(read_public_bundle_flex(p)?),
+                    None => None,
+                };
+                let sender_profile = match from {
+                    Some(ref p) => Some(read_secret_profile(p)?),
+                    None => None,
+                };
+                let lite_transport = if force_relay_only {
+                    LiteTransport::RelaySwarm
+                } else {
+                    match transport {
+                        TransportArg::Auto => LiteTransport::Auto,
+                        TransportArg::Direct => LiteTransport::Direct,
+                        TransportArg::RelaySwarm => LiteTransport::RelaySwarm,
+                    }
+                };
+                let effective_wait = wait_secs.unwrap_or(if local_relay { 300 } else { 2 });
+                run_lite_send(LiteSendOptions {
+                    file_path,
+                    receiver_pub,
+                    sender_profile,
+                    transport: lite_transport,
+                    local_relay,
+                    relay_urls: parsed_relays,
+                    erasure_config: rs_cfg,
+                    listen_addr,
+                    wait_secs: effective_wait,
+                    ttl_secs: 86_400,
+                    ticket_out: session_out,
+                    print_banner: true,
+                    ready_tx: None,
+                })
+                .await?;
+                return Ok(());
+            }
+
+            let to_path = to.ok_or_else(|| {
+                anyhow::anyhow!(
+                    "--to <RECEIVER_PUB_JSON> is required for fairswap/direct/relay-swarm mode"
+                )
+            })?;
+            let wait_secs = wait_secs.unwrap_or(2);
             let file_bytes = std::fs::read(&file_path)?;
-            let receiver_pub = read_public_bundle_flex(&to)?;
+            let receiver_pub = read_public_bundle_flex(&to_path)?;
             let sender_profile = match from {
                 Some(ref p) => read_secret_profile(p)?,
                 None => generate_key_profile()?,
             };
-            let rs_cfg = parse_rs_arg(&rs)?;
             let filename = file_path
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or("payload.bin")
                 .to_string();
 
-            let use_relays = match mode {
-                SendModeArg::RelaySwarm => true,
-                SendModeArg::Direct => false,
-                SendModeArg::Auto => relays.is_some(),
+            let use_relays = if force_relay_only {
+                true
+            } else {
+                match mode {
+                    SendModeArg::RelaySwarm => true,
+                    SendModeArg::Direct => false,
+                    SendModeArg::Auto | SendModeArg::FairSwap => match transport {
+                        TransportArg::RelaySwarm => true,
+                        TransportArg::Direct => false,
+                        TransportArg::Auto => !parsed_relays.is_empty(),
+                    },
+                    SendModeArg::Ephemeral => unreachable!(),
+                }
             };
 
             let meta = FileMetadataPlain {
@@ -449,16 +628,19 @@ async fn main() -> anyhow::Result<()> {
                         .unwrap_or_else(|| "http://127.0.0.1:8545".into());
                     let client = if let Some(ref addr_or_path) = evm_contract {
                         if Path::new(addr_or_path).exists() {
-                            let c = EvmLedgerClient::deploy_from_foundry_artifact(&rpc, addr_or_path)
-                                .await?;
-                            evm_contract_hex = Some(format!("0x{}", hex::encode(c.contract_address())));
+                            let c =
+                                EvmLedgerClient::deploy_from_foundry_artifact(&rpc, addr_or_path)
+                                    .await?;
+                            evm_contract_hex =
+                                Some(format!("0x{}", hex::encode(c.contract_address())));
                             c
                         } else {
                             EvmLedgerClient::connect(&rpc, parse_evm_addr_20(addr_or_path)?).await?
                         }
                     } else {
-                        let default_artifact =
-                            PathBuf::from("contracts/out/AegisEscrowFairSwap.sol/AegisEscrowFairSwap.json");
+                        let default_artifact = PathBuf::from(
+                            "contracts/out/AegisEscrowFairSwap.sol/AegisEscrowFairSwap.json",
+                        );
                         let c =
                             EvmLedgerClient::deploy_from_foundry_artifact(&rpc, &default_artifact)
                                 .await?;
@@ -498,13 +680,7 @@ async fn main() -> anyhow::Result<()> {
             let mut recorded_pre_sig: Option<Vec<u8>> = None;
 
             if use_relays {
-                relay_urls_vec = relays
-                    .unwrap_or_default()
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(String::from)
-                    .collect();
+                relay_urls_vec = parsed_relays;
                 if relay_urls_vec.is_empty() {
                     return Err(anyhow::anyhow!(
                         "--mode relay-swarm requires --relays http://host1:9001,http://host2:9002,..."
@@ -534,10 +710,7 @@ async fn main() -> anyhow::Result<()> {
                     .await?;
                 println!(
                     "[TR/EN] {} Reed-Solomon ({},{}) şeridi Kör Posta Kutusuna yüklendi: {}",
-                    up.uploaded_shards,
-                    rs_cfg.data_shards,
-                    rs_cfg.parity_shards,
-                    mb
+                    up.uploaded_shards, rs_cfg.data_shards, rs_cfg.parity_shards, mb
                 );
                 if ledger_url.is_some() {
                     // Poll briefly if receiver immediately submits pre-receipt on remote ledger
@@ -560,7 +733,8 @@ async fn main() -> anyhow::Result<()> {
                 let b3_sibs: Vec<Vec<[u8; 32]>> = (0..prepared.manifest.total_chunks)
                     .map(|i| prepared.blake3_tree.prove(i))
                     .collect::<AegisResult<_>>()?;
-                let quic_node = QuicTransferNode::start(listen, sender_profile.clone()).await?;
+                let quic_node =
+                    QuicTransferNode::start(listen_addr, sender_profile.clone()).await?;
                 direct_peers_vec.push(quic_node.local_addr().to_string());
                 let hosted = HostedSession::new(
                     prepared.manifest.clone(),
@@ -653,10 +827,53 @@ async fn main() -> anyhow::Result<()> {
 
         Commands::Receive {
             session,
+            ticket,
+            mailbox,
+            relays,
+            mode,
             out,
             profile,
             ledger_url,
+            nat_traversal,
+            bootstrap,
         } => {
+            let mut relay_urls: Vec<String> = relays
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect();
+            let _force_relay_only =
+                prepare_receive_nat(nat_traversal, &bootstrap, &mut relay_urls).await?;
+
+            let is_lite = ticket.is_some()
+                || mailbox.is_some()
+                || matches!(mode, Some(ReceiveModeArg::Ephemeral));
+            if is_lite && !matches!(mode, Some(ReceiveModeArg::FairSwap)) {
+                let receiver_profile = match profile {
+                    Some(ref p) => Some(read_secret_profile(p)?),
+                    None => None,
+                };
+                run_lite_receive(LiteReceiveOptions {
+                    ticket,
+                    mailbox,
+                    relays: relay_urls,
+                    out,
+                    receiver_profile,
+                    k_file_override: None,
+                    purge_secret_override: None,
+                    print_banner: true,
+                })
+                .await?;
+                return Ok(());
+            }
+
+            let session = session.ok_or_else(|| {
+                anyhow::anyhow!(
+                    "--session <ID_OR_OFFER_JSON> (or --ticket <aegis1...> for Lite Mode) is required"
+                )
+            })?;
             std::fs::create_dir_all(&out)?;
             let bundle = load_offer_bundle(&session)?;
             verify_manifest(&bundle.manifest)?;
@@ -740,10 +957,7 @@ async fn main() -> anyhow::Result<()> {
                 31337,
             )?;
 
-            let remote_bft = match remote_ledger_url {
-                Some(ref url) => Some(BftLedgerHttpClient::new(url)),
-                None => None,
-            };
+            let remote_bft = remote_ledger_url.as_ref().map(BftLedgerHttpClient::new);
             if let Some(ref client) = remote_bft {
                 let _ = client
                     .submit_pre_receipt(&bundle.session_id, pre_sig.to_vec())
@@ -867,7 +1081,10 @@ async fn main() -> anyhow::Result<()> {
                 println!("------------------------------------------------------------------");
                 println!(" Session ID     : {}", proof.session_id);
                 println!(" C_transfer     : 0x{}", hex::encode(proof.c_transfer));
-                println!(" Groth16 Bytes  : {} bytes", proof.groth16_proof_bytes.len());
+                println!(
+                    " Groth16 Bytes  : {} bytes",
+                    proof.groth16_proof_bytes.len()
+                );
                 println!(" Output Path    : {}", out.display());
                 println!("==================================================================");
             }
@@ -917,6 +1134,21 @@ async fn main() -> anyhow::Result<()> {
                 }
             });
             run_dashboard_server(listen, resolved_static).await?;
+        }
+
+        Commands::Bench {
+            sizes,
+            mode,
+            output_json,
+            output_md,
+        } => {
+            run_bench_cli(BenchOptions {
+                sizes,
+                mode,
+                output_json,
+                output_md,
+            })
+            .await?;
         }
     }
 

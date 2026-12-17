@@ -1,6 +1,9 @@
 //! Canonical protocol data structures, domain-separated hashing descriptors,
 //! state machines, wire protocol frames, and error definitions for AegisTransit.
 
+pub mod ticket;
+pub use ticket::*;
+
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Keccak256};
 use std::fmt;
@@ -86,7 +89,19 @@ pub type AegisResult<T> = Result<T, AegisError>;
 macro_rules! define_id32 {
     ($name:ident, $doc:expr) => {
         #[doc = $doc]
-        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default, Zeroize)]
+        #[derive(
+            Clone,
+            Copy,
+            PartialEq,
+            Eq,
+            PartialOrd,
+            Ord,
+            Hash,
+            Serialize,
+            Deserialize,
+            Default,
+            Zeroize,
+        )]
         pub struct $name(pub [u8; 32]);
 
         impl $name {
@@ -104,8 +119,9 @@ macro_rules! define_id32 {
 
             pub fn from_hex(s: &str) -> AegisResult<Self> {
                 let clean = s.strip_prefix("0x").unwrap_or(s);
-                let decoded = hex::decode(clean)
-                    .map_err(|e| AegisError::Serialization(format!("invalid hex for {}: {e}", stringify!($name))))?;
+                let decoded = hex::decode(clean).map_err(|e| {
+                    AegisError::Serialization(format!("invalid hex for {}: {e}", stringify!($name)))
+                })?;
                 if decoded.len() != 32 {
                     return Err(AegisError::Serialization(format!(
                         "expected 32 bytes for {}, got {}",
@@ -140,9 +156,18 @@ macro_rules! define_id32 {
     };
 }
 
-define_id32!(NodeId, "Unique 32-byte P2P node identifier (BLAKE3 hash of Ed25519 verifying key).");
-define_id32!(SessionId, "Unique 32-byte ephemeral file transit session identifier.");
-define_id32!(MailboxId, "Blind rendezvous mailbox address derived from K_env and SessionId.");
+define_id32!(
+    NodeId,
+    "Unique 32-byte P2P node identifier (BLAKE3 hash of Ed25519 verifying key)."
+);
+define_id32!(
+    SessionId,
+    "Unique 32-byte ephemeral file transit session identifier."
+);
+define_id32!(
+    MailboxId,
+    "Blind rendezvous mailbox address derived from K_env and SessionId."
+);
 
 /// Public hybrid post-quantum key bundle shared by a node or receiver.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

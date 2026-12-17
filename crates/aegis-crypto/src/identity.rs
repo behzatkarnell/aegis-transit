@@ -8,12 +8,17 @@ use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use fips203::ml_kem_768;
 use fips203::traits::{Decaps, Encaps, KeyGen, SerDes};
 use hkdf::Hkdf;
-use k256::ecdsa::{RecoveryId, Signature as K256Signature, SigningKey as K256SigningKey, VerifyingKey as K256VerifyingKey};
+use k256::ecdsa::{
+    RecoveryId, Signature as K256Signature, SigningKey as K256SigningKey,
+    VerifyingKey as K256VerifyingKey,
+};
 use rand::rngs::OsRng;
 use rand::RngCore;
 use sha3::{Digest, Keccak256, Sha3_256};
 use subtle::ConstantTimeEq;
-use x25519_dalek::{EphemeralSecret, PublicKey as X25519PublicKey, StaticSecret as X25519StaticSecret};
+use x25519_dalek::{
+    EphemeralSecret, PublicKey as X25519PublicKey, StaticSecret as X25519StaticSecret,
+};
 use zeroize::{Zeroize, Zeroizing};
 
 /// Generates a complete hybrid post-quantum & EVM identity key profile.
@@ -245,13 +250,14 @@ pub fn hybrid_decapsulate(
     let dk = ml_kem_768::DecapsKey::try_from_bytes(dk_arr)
         .map_err(|e| AegisError::Crypto(format!("invalid ML-KEM-768 decapsulation key: {e}")))?;
 
-    let ct_arr: [u8; ml_kem_768::CT_LEN] = ct.ml_kem_768_ct.as_slice().try_into().map_err(|_| {
-        AegisError::Crypto(format!(
-            "invalid ML-KEM-768 ciphertext length: expected {}, got {}",
-            ml_kem_768::CT_LEN,
-            ct.ml_kem_768_ct.len()
-        ))
-    })?;
+    let ct_arr: [u8; ml_kem_768::CT_LEN] =
+        ct.ml_kem_768_ct.as_slice().try_into().map_err(|_| {
+            AegisError::Crypto(format!(
+                "invalid ML-KEM-768 ciphertext length: expected {}, got {}",
+                ml_kem_768::CT_LEN,
+                ct.ml_kem_768_ct.len()
+            ))
+        })?;
     let ct_pq = ml_kem_768::CipherText::try_from_bytes(ct_arr)
         .map_err(|e| AegisError::Crypto(format!("invalid ML-KEM-768 ciphertext: {e}")))?;
 

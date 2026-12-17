@@ -51,8 +51,9 @@ impl VoucherBook {
         let mut sig_arr = [0u8; 64];
         sig_arr.copy_from_slice(&voucher.signature);
         let sig = Signature::from_bytes(&sig_arr);
-        vk.verify(&voucher.signing_bytes(), &sig)
-            .map_err(|e| AegisError::Crypto(format!("voucher signature verification failed: {e}")))?;
+        vk.verify(&voucher.signing_bytes(), &sig).map_err(|e| {
+            AegisError::Crypto(format!("voucher signature verification failed: {e}"))
+        })?;
 
         let key = (voucher.session_id, voucher.payer_pubkey);
         match self.highest.entry(key) {

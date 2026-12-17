@@ -1,10 +1,18 @@
 //! Blind Ephemeral Relay server with TTL, PurgeToken zeroize destruction, and bandwidth voucher accounting.
 
+pub mod circuit;
 pub mod client;
 pub mod server;
 pub mod storage;
 pub mod vouchers;
 
+pub use circuit::{
+    derive_circuit_id, BlindCircuitClient, CircuitChannel, CircuitCloseRequest,
+    CircuitCloseResponse, CircuitFrame, CircuitRecvResponse, CircuitRelayClient, CircuitRelayHub,
+    CircuitReservation, CircuitReserveRequest, CircuitRole, CircuitSendRequest,
+    CircuitSendResponse, DEFAULT_MAX_CIRCUIT_BYTES, DEFAULT_MAX_CIRCUIT_FRAMES,
+    MAX_CIRCUIT_FRAME_BYTES, MAX_CIRCUIT_WAIT_MS,
+};
 pub use client::{
     BlindRelayClient, RelaySwarmClient, SwarmFetchResult, SwarmPurgeReport, SwarmUploadReport,
 };
@@ -51,6 +59,7 @@ mod tests {
         b
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn make_signed_shard(
         session_id: SessionId,
         mailbox_id: MailboxId,
@@ -83,6 +92,7 @@ mod tests {
         shard
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn make_voucher(
         session_id: SessionId,
         relay_id: [u8; 32],

@@ -1,5 +1,3 @@
-version: '3.8'
-
 networks:
   aegis-zero-trust-net:
     driver: bridge
@@ -10,12 +8,6 @@ networks:
 volumes:
   bft_ledger_data:
   anvil_state:
-  relay1_ephemeral:
-  relay2_ephemeral:
-  relay3_ephemeral:
-  relay4_ephemeral:
-  relay5_ephemeral:
-  relay6_ephemeral:
 
 services:
   # ============================================================================
@@ -57,13 +49,13 @@ services:
       - anvil_state:/root/.foundry
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "nc", "-z", "localhost", "8545"]
+      test: ["CMD", "cast", "block-number", "--rpc-url", "http://127.0.0.1:8545"]
       interval: 5s
       timeout: 3s
       retries: 10
 
   # ============================================================================
-  # 3. 6 Blind Ephemeral Relays (Reed-Solomon Mailbox Nodes)
+  # 3. 6 Blind Ephemeral Relays (Reed-Solomon Mailbox Nodes, RAM-backed tmpfs)
   # ============================================================================
   relay-1:
     build:
@@ -76,11 +68,14 @@ services:
     ports:
       - "9001:9001"
     command: ["relay", "start", "--listen", "0.0.0.0:9001", "--storage-dir", "/ephemeral/relay1", "--max-gb", "2"]
-    volumes:
-      - relay1_ephemeral:/ephemeral/relay1
     tmpfs:
       - /ephemeral/relay1:size=512M,mode=1777
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   relay-2:
     build:
@@ -93,11 +88,14 @@ services:
     ports:
       - "9002:9002"
     command: ["relay", "start", "--listen", "0.0.0.0:9002", "--storage-dir", "/ephemeral/relay2", "--max-gb", "2"]
-    volumes:
-      - relay2_ephemeral:/ephemeral/relay2
     tmpfs:
       - /ephemeral/relay2:size=512M,mode=1777
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   relay-3:
     build:
@@ -110,11 +108,14 @@ services:
     ports:
       - "9003:9003"
     command: ["relay", "start", "--listen", "0.0.0.0:9003", "--storage-dir", "/ephemeral/relay3", "--max-gb", "2"]
-    volumes:
-      - relay3_ephemeral:/ephemeral/relay3
     tmpfs:
       - /ephemeral/relay3:size=512M,mode=1777
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9003/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   relay-4:
     build:
@@ -127,11 +128,14 @@ services:
     ports:
       - "9004:9004"
     command: ["relay", "start", "--listen", "0.0.0.0:9004", "--storage-dir", "/ephemeral/relay4", "--max-gb", "2"]
-    volumes:
-      - relay4_ephemeral:/ephemeral/relay4
     tmpfs:
       - /ephemeral/relay4:size=512M,mode=1777
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9004/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   relay-5:
     build:
@@ -144,11 +148,14 @@ services:
     ports:
       - "9005:9005"
     command: ["relay", "start", "--listen", "0.0.0.0:9005", "--storage-dir", "/ephemeral/relay5", "--max-gb", "2"]
-    volumes:
-      - relay5_ephemeral:/ephemeral/relay5
     tmpfs:
       - /ephemeral/relay5:size=512M,mode=1777
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9005/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   relay-6:
     build:
@@ -161,40 +168,29 @@ services:
     ports:
       - "9006:9006"
     command: ["relay", "start", "--listen", "0.0.0.0:9006", "--storage-dir", "/ephemeral/relay6", "--max-gb", "2"]
-    volumes:
-      - relay6_ephemeral:/ephemeral/relay6
     tmpfs:
       - /ephemeral/relay6:size=512M,mode=1777
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9006/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   # ============================================================================
-  # 4. Sender & Receiver Nodes (Verifiable P2P Transfer Simulation)
+  # 4. On-Demand Chaos Verification Runner (docker compose --profile demo run --rm demo-chaos)
   # ============================================================================
-  sender-node:
+  demo-chaos:
     build:
       context: ../..
       dockerfile: deploy/sim-cluster/Dockerfile.rust
-    container_name: aegis-sender-node
+    container_name: aegis-demo-chaos
+    profiles: ["demo"]
     networks:
       aegis-zero-trust-net:
         ipv4_address: 172.28.0.40
-    command: ["daemon", "--role", "sender", "--ledger-rpc", "http://172.28.0.10:9100"]
-    depends_on:
-      - bft-ledger
-    restart: unless-stopped
-
-  receiver-node:
-    build:
-      context: ../..
-      dockerfile: deploy/sim-cluster/Dockerfile.rust
-    container_name: aegis-receiver-node
-    networks:
-      aegis-zero-trust-net:
-        ipv4_address: 172.28.0.50
-    command: ["daemon", "--role", "receiver", "--ledger-rpc", "http://172.28.0.10:9100"]
-    depends_on:
-      - bft-ledger
-    restart: unless-stopped
+    command: ["demo-chaos"]
+    restart: "no"
 
   # ============================================================================
   # 5. Dashboard API & Web UI
@@ -209,10 +205,16 @@ services:
         ipv4_address: 172.28.0.60
     ports:
       - "7070:7070"
-    command: ["dashboard", "--listen", "0.0.0.0:7070", "--ledger-rpc", "http://172.28.0.10:9100"]
+    command: ["dashboard", "--listen", "0.0.0.0:7070"]
     depends_on:
-      - bft-ledger
+      bft-ledger:
+        condition: service_healthy
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7070/api/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   aegis-web:
     build:
@@ -225,5 +227,6 @@ services:
     ports:
       - "5173:80"
     depends_on:
-      - aegis-dashboard-api
+      aegis-dashboard-api:
+        condition: service_healthy
     restart: unless-stopped

@@ -19,8 +19,7 @@ pub const AEGIS_DISCOVERY_SNI: &str = "aegis.p2p";
 
 /// Standard RFC 8410 PKCS#8 v1 DER prefix for a 32-byte Ed25519 private seed (16 bytes).
 const ED25519_PKCS8_V1_PREFIX: [u8; 16] = [
-    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04,
-    0x20,
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
 ];
 
 /// Standard RFC 8410 SubjectPublicKeyInfo DER prefix for a 32-byte Ed25519 public key (12 bytes).
@@ -348,7 +347,10 @@ impl P2pEd25519CertVerifier {
         }
     }
 
-    fn check_expected_node(&self, identity: &VerifiedPeerCertIdentity) -> Result<(), rustls::Error> {
+    fn check_expected_node(
+        &self,
+        identity: &VerifiedPeerCertIdentity,
+    ) -> Result<(), rustls::Error> {
         if let Some(expected) = self.expected_peer_node_id {
             if identity.node_id != expected {
                 return Err(rustls::Error::InvalidCertificate(
@@ -559,6 +561,9 @@ pub fn extract_peer_identity(conn: &quinn::Connection) -> AegisResult<VerifiedPe
     let leaf = certs
         .first()
         .ok_or_else(|| AegisError::Network("peer sent empty certificate chain".into()))?;
-    verify_and_extract_cert_identity(leaf)
-        .map_err(|e| AegisError::Crypto(format!("peer certificate identity verification failed: {e}")))
+    verify_and_extract_cert_identity(leaf).map_err(|e| {
+        AegisError::Crypto(format!(
+            "peer certificate identity verification failed: {e}"
+        ))
+    })
 }

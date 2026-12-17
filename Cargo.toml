@@ -14,8 +14,14 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.83"
 license = "MIT OR Apache-2.0"
 authors = ["AegisTransit Protocol Engineering"]
+description = "Verifiable ephemeral P2P file transit with hybrid post-quantum encryption, FairSwap atomic settlement, blind Reed-Solomon relays, and Groth16 ZK delivery proofs."
+repository = "https://github.com/behzatkarnell/aegis-transit"
+readme = "README.md"
+keywords = ["p2p", "cryptography", "zero-knowledge", "fairswap", "post-quantum"]
+categories = ["cryptography", "network-programming", "command-line-utilities"]
 
 [workspace.dependencies]
 # Internal workspace crates
@@ -86,6 +92,12 @@ axum = { version = "0.7", features = ["ws", "macros", "multipart"] }
 tower-http = { version = "0.6", features = ["cors", "fs"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
-# CLI & Embedded EVM Runtime
+# CLI & Embedded EVM Runtime & Benchmarks
 clap = { version = "4.5", features = ["derive"] }
 revm = { version = "14.0", default-features = false, features = ["std"] }
+criterion = { version = "0.5", default-features = false }
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1

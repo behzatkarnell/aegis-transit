@@ -1,11 +1,13 @@
 # ==============================================================================
 # AegisTransit Multi-Stage Rust Builder Dockerfile
 # ==============================================================================
-FROM rust:1.83-bookworm AS builder
+# Note: Cargo.lock pins crates using Rust 2024 Edition (MSRV 1.85+), such as
+# getrandom 0.4 and rand 0.10.
+FROM rust:1.86-bookworm AS builder
 
 WORKDIR /app
 
-# Install build dependencies (openssl, pkg-config, build-essential, lld for fast linking)
+# Install build dependencies (pkg-config, build-essential, lld for fast linking)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
     libssl-dev \
@@ -13,8 +15,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     lld \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy workspace manifest and lockfile if present
-COPY Cargo.toml Cargo.lock* ./
+# Copy workspace manifest and lockfile
+COPY Cargo.toml Cargo.lock ./
 
 # Copy all crate manifests to enable dependency caching
 COPY crates/aegis-types/Cargo.toml crates/aegis-types/
@@ -29,30 +31,36 @@ COPY crates/aegis-cli/Cargo.toml crates/aegis-cli/
 # Create dummy source files for dependency pre-building caching
 RUN mkdir -p crates/aegis-types/src crates/aegis-crypto/src crates/aegis-erasure/src \
              crates/aegis-net/src crates/aegis-relay/src crates/aegis-ledger/src \
-             crates/aegis-zk/src crates/aegis-cli/src \
-    && echo "fn main() {}" > crates/aegis-cli/src/main.rs \
-    && echo "" > crates/aegis-types/src/lib.rs \
-    && echo "" > crates/aegis-crypto/src/lib.rs \
-    && echo "" > crates/aegis-erasure/src/lib.rs \
-    && echo "" > crates/aegis-net/src/lib.rs \
-    && echo "" > crates/aegis-relay/src/lib.rs \
-    && echo "" > crates/aegis-ledger/src/lib.rs \
-    && echo "" > crates/aegis-zk/src/lib.rs
+             crates/aegis-zk/src crates/aegis-cli/src tests \
+    && printf 'fn main() {}\n' > crates/aegis-cli/src/main.rs \
+    && printf '' > crates/aegis-cli/src/lib.rs \
+    && printf '' > crates/aegis-types/src/lib.rs \
+    && printf '' > crates/aegis-crypto/src/lib.rs \
+    && printf '' > crates/aegis-erasure/src/lib.rs \
+    && printf '' > crates/aegis-net/src/lib.rs \
+    && printf '' > crates/aegis-relay/src/lib.rs \
+    && printf '' > crates/aegis-ledger/src/lib.rs \
+    && printf '' > crates/aegis-zk/src/lib.rs \
+    && printf '' > tests/e2e_chaos_suite.rs
 
 # Pre-build dependencies
-RUN cargo build --release -p aegis-cli
+RUN cargo build --release --locked -p aegis-cli
 
 # Copy actual source code
 COPY crates/ crates/
 COPY tests/ tests/
 
-# Touch main.rs to invalidate dummy build and build actual binary
-RUN touch crates/aegis-cli/src/main.rs && cargo build --release -p aegis-cli
+# Invalidate dummy build timestamps and compile actual stripped release binary
+RUN find crates -name '*.rs' -exec touch {} + \
+    && CARGO_PROFILE_RELEASE_LTO=true \
+       CARGO_PROFILE_RELEASE_STRIP=symbols \
+       CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+       cargo build --release --locked -p aegis-cli
 
 # ==============================================================================
 # Runtime Stage
 # ==============================================================================
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \

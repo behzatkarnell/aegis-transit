@@ -8,7 +8,10 @@ use aegis_types::{
 const BLAKE3_ENC_LEAF_PREFIX: &[u8] = b"AEGIS_B3_ENC_LEAF_V1";
 const BLAKE3_ENC_NODE_PREFIX: &[u8] = b"AEGIS_B3_ENC_NODE_V1";
 
-fn build_padded_layers<F>(leaves: Vec<[u8; 32]>, combine: F) -> AegisResult<(u64, Vec<Vec<[u8; 32]>>)>
+fn build_padded_layers<F>(
+    leaves: Vec<[u8; 32]>,
+    combine: F,
+) -> AegisResult<(u64, Vec<Vec<[u8; 32]>>)>
 where
     F: Fn(&[u8; 32], &[u8; 32]) -> [u8; 32],
 {
@@ -29,6 +32,7 @@ where
     while layers.last().map_or(0, Vec::len) > 1 {
         let prev = layers.last().expect("non-empty layers");
         let mut next = Vec::with_capacity(prev.len() / 2);
+        #[allow(clippy::chunks_exact_to_as_chunks)]
         for pair in prev.chunks_exact(2) {
             next.push(combine(&pair[0], &pair[1]));
         }
@@ -38,7 +42,11 @@ where
     Ok((total_leaves, layers))
 }
 
-fn collect_siblings(layers: &[Vec<[u8; 32]>], chunk_idx: u64, total_leaves: u64) -> AegisResult<Vec<[u8; 32]>> {
+fn collect_siblings(
+    layers: &[Vec<[u8; 32]>],
+    chunk_idx: u64,
+    total_leaves: u64,
+) -> AegisResult<Vec<[u8; 32]>> {
     if chunk_idx >= total_leaves {
         return Err(AegisError::IntegrityFailure {
             chunk_idx,

@@ -16,7 +16,9 @@ use aegis_types::{
     PROTOCOL_VERSION,
 };
 use ark_bn254::{Bn254, Fr};
-use ark_groth16::{prepare_verifying_key, Groth16, PreparedVerifyingKey, Proof, ProvingKey, VerifyingKey};
+use ark_groth16::{
+    prepare_verifying_key, Groth16, PreparedVerifyingKey, Proof, ProvingKey, VerifyingKey,
+};
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
 use ark_snark::SNARK;
 use chrono::Utc;
@@ -101,9 +103,8 @@ impl ZkDeliveryEngine {
             ));
         }
 
-        verify_pre_receipt(&receiver_pub, &session_id, &r_enc, &pre_receipt_sig).map_err(|e| {
-            AegisError::ZkProof(format!("receiver pre_receipt_sig invalid: {e}"))
-        })?;
+        verify_pre_receipt(&receiver_pub, &session_id, &r_enc, &pre_receipt_sig)
+            .map_err(|e| AegisError::ZkProof(format!("receiver pre_receipt_sig invalid: {e}")))?;
 
         let expected_c_transfer = compute_zk_transfer_commitment(
             &r_plain,
@@ -310,7 +311,8 @@ impl ZkDeliveryEngine {
             return Ok(false);
         }
 
-        let Ok(groth16_proof) = Proof::<Bn254>::deserialize_compressed(&proof.groth16_proof_bytes[..])
+        let Ok(groth16_proof) =
+            Proof::<Bn254>::deserialize_compressed(&proof.groth16_proof_bytes[..])
         else {
             return Ok(false);
         };
@@ -560,9 +562,7 @@ mod tests {
         inputs
             .serialize_compressed(&mut bad_pub_inputs.public_inputs_bytes)
             .unwrap();
-        assert!(
-            !verify_zk_delivery_proof(&bad_pub_inputs, None).expect("reject bad public inputs")
-        );
+        assert!(!verify_zk_delivery_proof(&bad_pub_inputs, None).expect("reject bad public inputs"));
 
         // 7. Rogue VerifyingKey substitution rejected
         let mut rogue_vk = proof.clone();

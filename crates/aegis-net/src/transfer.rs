@@ -10,9 +10,9 @@ use crate::tls::{
 use crate::wire::{read_wire_frame, write_wire_frame};
 use aegis_types::{
     compute_keccak_plain_leaf, compute_key_commitment, compute_purge_commitment,
-    fairswap_transform_chunk, pre_receipt_signing_bytes, AegisError, AegisResult,
-    BandwidthVoucher, DeliveryMode, HybridKemCiphertext, NodeId, SecretKeyProfile, SessionId,
-    TransferManifest, WireMessage, CHUNK_SIZE, PROTOCOL_VERSION,
+    fairswap_transform_chunk, pre_receipt_signing_bytes, AegisError, AegisResult, BandwidthVoucher,
+    DeliveryMode, HybridKemCiphertext, NodeId, SecretKeyProfile, SessionId, TransferManifest,
+    WireMessage, CHUNK_SIZE, PROTOCOL_VERSION,
 };
 use dashmap::DashMap;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
@@ -76,7 +76,9 @@ pub fn verify_manifest_signature(manifest: &TransferManifest) -> AegisResult<()>
 /// Validates chunk count / file size structural consistency on a `TransferManifest`.
 pub fn validate_manifest_bounds(manifest: &TransferManifest) -> AegisResult<()> {
     if manifest.chunk_size == 0 {
-        return Err(AegisError::Network("manifest chunk_size cannot be 0".into()));
+        return Err(AegisError::Network(
+            "manifest chunk_size cannot be 0".into(),
+        ));
     }
     if manifest.file_size == 0 {
         if manifest.total_chunks > 1 {
@@ -189,10 +191,12 @@ impl HostedSession {
                     .collect();
                 level.resize(padded, [0u8; 32]);
                 while level.len() > 1 {
-                    level = level
+                    #[allow(clippy::chunks_exact_to_as_chunks)]
+                    let next_level: Vec<[u8; 32]> = level
                         .chunks_exact(2)
                         .map(|p| aegis_types::compute_keccak_internal_node(&p[0], &p[1]))
                         .collect();
+                    level = next_level;
                 }
                 level[0]
             }
@@ -479,7 +483,8 @@ impl QuicTransferNode {
             .and_then(|hex_str| SessionId::from_hex(hex_str).ok())
             .or_else(|| *default_session.read());
 
-        let Some(session) = requested_sid.and_then(|sid| sessions.get(&sid).map(|s| Arc::clone(&*s)))
+        let Some(session) =
+            requested_sid.and_then(|sid| sessions.get(&sid).map(|s| Arc::clone(&*s)))
         else {
             let _ = write_wire_frame(
                 &mut send,
@@ -724,19 +729,19 @@ impl QuicTransferNode {
 
         for &peer_addr in peers {
             let client_config = build_quinn_client_config(&self.profile, None)?;
-            let connecting = match self.endpoint.connect_with(
-                client_config,
-                peer_addr,
-                AEGIS_DISCOVERY_SNI,
-            ) {
-                Ok(c) => c,
-                Err(e) => {
-                    last_error = Some(AegisError::Network(format!(
-                        "QUIC connect_with {peer_addr} failed: {e}"
-                    )));
-                    continue;
-                }
-            };
+            let connecting =
+                match self
+                    .endpoint
+                    .connect_with(client_config, peer_addr, AEGIS_DISCOVERY_SNI)
+                {
+                    Ok(c) => c,
+                    Err(e) => {
+                        last_error = Some(AegisError::Network(format!(
+                            "QUIC connect_with {peer_addr} failed: {e}"
+                        )));
+                        continue;
+                    }
+                };
 
             let conn = match tokio::time::timeout(Duration::from_secs(10), connecting).await {
                 Ok(Ok(c)) => c,
@@ -786,7 +791,9 @@ impl QuicTransferNode {
             };
 
             let mut caps = vec!["fairswap-v1".to_string(), "blake3-stream-v1".to_string()];
-            if let Some(sid) = expected_session.or_else(|| active_manifest.as_ref().map(|m| m.session_id)) {
+            if let Some(sid) =
+                expected_session.or_else(|| active_manifest.as_ref().map(|m| m.session_id))
+            {
                 caps.push(format!("session:{}", sid.to_hex()));
             }
 
@@ -1058,14 +1065,13 @@ impl QuicTransferNode {
             if !sign_and_request_key {
                 // Fairness check mode: do NOT send PreReceiptSigned; confirm sender does not leak k_file.
                 let _ = send.finish();
-                match tokio::time::timeout(key_wait_timeout, read_wire_frame(&mut recv)).await {
-                    Ok(Ok(Some(WireMessage::KeyRevealFrame { .. }))) => {
-                        return Err(AegisError::Network(
-                            "fairness violation: sender revealed k_file without PreReceiptSigned"
-                                .into(),
-                        ));
-                    }
-                    _ => {}
+                if let Ok(Ok(Some(WireMessage::KeyRevealFrame { .. }))) =
+                    tokio::time::timeout(key_wait_timeout, read_wire_frame(&mut recv)).await
+                {
+                    return Err(AegisError::Network(
+                        "fairness violation: sender revealed k_file without PreReceiptSigned"
+                            .into(),
+                    ));
                 }
                 conn.close(0u32.into(), b"done_no_key_request");
                 let encrypted_chunks = store.assemble_encrypted_chunks()?;
@@ -1265,9 +1271,10 @@ mod tests {
             now_unix() + 3600,
         );
 
-        let sender_node = QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), sender_prof.clone())
-            .await
-            .unwrap();
+        let sender_node =
+            QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), sender_prof.clone())
+                .await
+                .unwrap();
         let hosted_ref = sender_node.host_session(session);
 
         let receiver_node =
@@ -1302,7 +1309,8 @@ mod tests {
         // Decrypt FairSwap chunks and confirm byte-for-byte plaintext reconstruction
         let mut reconstructed = Vec::with_capacity(payload_len);
         for (i, enc_chunk) in outcome.encrypted_chunks.iter().enumerate() {
-            reconstructed.extend_from_slice(&fairswap_transform_chunk(&k_file, i as u64, enc_chunk));
+            reconstructed
+                .extend_from_slice(&fairswap_transform_chunk(&k_file, i as u64, enc_chunk));
         }
         assert_eq!(reconstructed, plaintext);
 
@@ -1369,7 +1377,10 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(matches!(err, AegisError::IntegrityFailure { chunk_idx: 2, .. }));
+        assert!(matches!(
+            err,
+            AegisError::IntegrityFailure { chunk_idx: 2, .. }
+        ));
         assert!(receiver_node.reputation().is_banned(&mal_node.node_id()));
         assert!(receiver_node.reputation().score(&mal_node.node_id()) <= 0);
 
@@ -1432,9 +1443,10 @@ mod tests {
             now_unix() + 3600,
         );
 
-        let sender_node = QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), sender_prof.clone())
-            .await
-            .unwrap();
+        let sender_node =
+            QuicTransferNode::start("127.0.0.1:0".parse().unwrap(), sender_prof.clone())
+                .await
+                .unwrap();
         let hosted = sender_node.host_session(session);
 
         let receiver_node =
@@ -1459,7 +1471,8 @@ mod tests {
         assert!(hosted.recorded_pre_receipts().is_empty());
 
         // 2. Direct QUIC stream sending forged PreReceiptSigned -> sender MUST reject and withhold k_file
-        let client_cfg = build_quinn_client_config(&receiver_prof, Some(sender_node.node_id())).unwrap();
+        let client_cfg =
+            build_quinn_client_config(&receiver_prof, Some(sender_node.node_id())).unwrap();
         let conn = receiver_node
             .endpoint
             .connect_with(client_cfg, sender_node.local_addr(), AEGIS_DISCOVERY_SNI)

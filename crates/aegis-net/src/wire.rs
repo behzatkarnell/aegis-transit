@@ -6,10 +6,7 @@ use aegis_types::{AegisError, AegisResult, WireMessage};
 pub const MAX_FRAME_SIZE: usize = 8 * 1024 * 1024;
 
 /// Serializes and writes a `WireMessage` framed as `u32_be(len) || bincode(msg)`.
-pub async fn write_wire_frame(
-    send: &mut quinn::SendStream,
-    msg: &WireMessage,
-) -> AegisResult<()> {
+pub async fn write_wire_frame(send: &mut quinn::SendStream, msg: &WireMessage) -> AegisResult<()> {
     let payload = bincode::serialize(msg)
         .map_err(|e| AegisError::Serialization(format!("wire serialize error: {e}")))?;
     if payload.is_empty() || payload.len() > MAX_FRAME_SIZE {

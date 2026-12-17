@@ -2,7 +2,14 @@
 name = "aegis-cli"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
+description.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [lib]
 name = "aegis_cli"
@@ -15,6 +22,19 @@ path = "src/main.rs"
 [[test]]
 name = "e2e_chaos_suite"
 path = "../../tests/e2e_chaos_suite.rs"
+
+[[test]]
+name = "lite_mode_e2e"
+path = "../../tests/lite_mode_e2e.rs"
+
+[[test]]
+name = "nat_traversal_tests"
+path = "../../tests/nat_traversal_tests.rs"
+
+[[bench]]
+name = "aegis_benchmarks"
+path = "../../benches/aegis_benchmarks.rs"
+harness = false
 
 [dependencies]
 aegis-types.workspace = true
@@ -42,7 +62,11 @@ chrono.workspace = true
 rand.workspace = true
 tempfile.workspace = true
 parking_lot.workspace = true
+blake3.workspace = true
+chacha20poly1305.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 revm = { version = "14.0", default-features = false, features = ["std"] }
+criterion.workspace = true

@@ -120,6 +120,7 @@ impl BinaryMerkleTree {
         while levels.last().unwrap().len() > 1 {
             let prev = levels.last().unwrap();
             let mut next = Vec::with_capacity(prev.len() / 2);
+            #[allow(clippy::chunks_exact_to_as_chunks)]
             for pair in prev.chunks_exact(2) {
                 next.push(node_fn(&pair[0], &pair[1]));
             }

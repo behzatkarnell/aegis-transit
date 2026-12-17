@@ -38,12 +38,13 @@ pub fn expected_chunk_len(manifest: &TransferManifest, chunk_idx: u64) -> AegisR
     if chunk_idx + 1 < manifest.total_chunks {
         Ok(cs as usize)
     } else {
-        let prefix_bytes = chunk_idx
-            .checked_mul(cs)
-            .ok_or_else(|| AegisError::IntegrityFailure {
-                chunk_idx,
-                reason: "chunk offset overflow".into(),
-            })?;
+        let prefix_bytes =
+            chunk_idx
+                .checked_mul(cs)
+                .ok_or_else(|| AegisError::IntegrityFailure {
+                    chunk_idx,
+                    reason: "chunk offset overflow".into(),
+                })?;
         if manifest.file_size < prefix_bytes {
             return Err(AegisError::IntegrityFailure {
                 chunk_idx,
@@ -114,8 +115,9 @@ impl ChunkResumeStore {
     }
 
     fn persist_metadata(resume_path: &Path, meta: &ResumeMetadata) -> AegisResult<()> {
-        let encoded = bincode::serialize(meta)
-            .map_err(|e| AegisError::Serialization(format!("failed to encode resume bitmap: {e}")))?;
+        let encoded = bincode::serialize(meta).map_err(|e| {
+            AegisError::Serialization(format!("failed to encode resume bitmap: {e}"))
+        })?;
         let tmp_path = resume_path.with_extension("bin.tmp");
         {
             let mut f = OpenOptions::new()
@@ -182,6 +184,7 @@ impl ChunkResumeStore {
         {
             let mut file = OpenOptions::new()
                 .create(true)
+                .truncate(false)
                 .read(true)
                 .write(true)
                 .open(&self.part_path)?;

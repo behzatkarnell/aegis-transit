@@ -11,10 +11,12 @@ use std::fs::{self, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::sync::Notify;
 use zeroize::{Zeroize, Zeroizing};
 
-const ZERO_CHUNK: [u8; 65_536] = [0u8; 65_536];
+static ZERO_CHUNK: [u8; 65_536] = [0u8; 65_536];
 
 pub fn now_unix() -> u64 {
     SystemTime::now()
@@ -88,12 +90,16 @@ pub struct RelayStorage {
     storage_dir: PathBuf,
     shards_dir: PathBuf,
     manifests_dir: PathBuf,
+    in_memory_only: bool,
     max_storage_bytes: u64,
     default_ttl_secs: u64,
     shards: DashMap<(MailboxId, usize), StoredShardMeta>,
     manifests: DashMap<MailboxId, StoredManifestMeta>,
+    mem_shards: DashMap<(MailboxId, usize), Zeroizing<Vec<u8>>>,
+    mem_manifests: DashMap<MailboxId, Zeroizing<Vec<u8>>>,
     mailbox_commits: DashMap<MailboxId, MailboxCommitMeta>,
     purged_mailboxes: DashSet<MailboxId>,
+    purge_notify: Arc<Notify>,
     used_bytes: AtomicU64,
     total_zeroized_bytes: AtomicU64,
     write_lock: Mutex<()>,
@@ -113,16 +119,75 @@ impl RelayStorage {
             storage_dir,
             shards_dir,
             manifests_dir,
+            in_memory_only: false,
             max_storage_bytes,
             default_ttl_secs,
             shards: DashMap::new(),
             manifests: DashMap::new(),
+            mem_shards: DashMap::new(),
+            mem_manifests: DashMap::new(),
             mailbox_commits: DashMap::new(),
             purged_mailboxes: DashSet::new(),
+            purge_notify: Arc::new(Notify::new()),
             used_bytes: AtomicU64::new(0),
             total_zeroized_bytes: AtomicU64::new(0),
             write_lock: Mutex::new(()),
         })
+    }
+
+    /// Creates a RAM-only ephemeral storage engine that never writes shards or manifests to disk.
+    pub fn new_ephemeral(max_storage_bytes: u64, default_ttl_secs: u64) -> Self {
+        Self {
+            storage_dir: PathBuf::new(),
+            shards_dir: PathBuf::new(),
+            manifests_dir: PathBuf::new(),
+            in_memory_only: true,
+            max_storage_bytes,
+            default_ttl_secs,
+            shards: DashMap::new(),
+            manifests: DashMap::new(),
+            mem_shards: DashMap::new(),
+            mem_manifests: DashMap::new(),
+            mailbox_commits: DashMap::new(),
+            purged_mailboxes: DashSet::new(),
+            purge_notify: Arc::new(Notify::new()),
+            used_bytes: AtomicU64::new(0),
+            total_zeroized_bytes: AtomicU64::new(0),
+            write_lock: Mutex::new(()),
+        }
+    }
+
+    pub fn is_in_memory_only(&self) -> bool {
+        self.in_memory_only
+    }
+
+    /// Waits up to `timeout` until `mailbox_id` has been purged & zeroized (returns `true` if purged).
+    pub async fn wait_for_mailbox_purge(&self, mailbox_id: &MailboxId, timeout: Duration) -> bool {
+        if self.purged_mailboxes.contains(mailbox_id) {
+            return true;
+        }
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let notified = self.purge_notify.notified();
+            tokio::pin!(notified);
+            if self.purged_mailboxes.contains(mailbox_id) {
+                return true;
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return self.purged_mailboxes.contains(mailbox_id);
+            }
+            tokio::select! {
+                _ = &mut notified => {
+                    if self.purged_mailboxes.contains(mailbox_id) {
+                        return true;
+                    }
+                }
+                _ = tokio::time::sleep(remaining) => {
+                    return self.purged_mailboxes.contains(mailbox_id);
+                }
+            }
+        }
     }
 
     pub fn storage_dir(&self) -> &Path {
@@ -181,7 +246,9 @@ impl RelayStorage {
 
     fn verify_manifest_sig(manifest: &TransferManifest) -> AegisResult<()> {
         if manifest.sender_sig.len() != 64 {
-            return Err(AegisError::Crypto("invalid manifest sender_sig length".into()));
+            return Err(AegisError::Crypto(
+                "invalid manifest sender_sig length".into(),
+            ));
         }
         let vk = VerifyingKey::from_bytes(&manifest.sender_pub.ed25519_pub)
             .map_err(|e| AegisError::Crypto(format!("invalid manifest Ed25519 key: {e}")))?;
@@ -272,17 +339,23 @@ impl RelayStorage {
             )));
         }
 
-        let path = self.manifest_path(&mailbox_id);
-        {
-            let mut f = OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(&path)?;
-            f.write_all(&encoded)?;
-            f.sync_all()?;
-        }
-        encoded.zeroize();
+        let path = if self.in_memory_only {
+            self.mem_manifests.insert(mailbox_id, encoded);
+            PathBuf::new()
+        } else {
+            let path = self.manifest_path(&mailbox_id);
+            {
+                let mut f = OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(true)
+                    .open(&path)?;
+                f.write_all(&encoded)?;
+                f.sync_all()?;
+            }
+            encoded.zeroize();
+            path
+        };
 
         let ttl = self.effective_expiry(manifest.ttl_expiry, now);
         self.manifests.insert(
@@ -310,6 +383,14 @@ impl RelayStorage {
         };
         if now_unix() > meta.ttl_expiry_unix {
             return Ok(None);
+        }
+        if self.in_memory_only {
+            let Some(raw) = self.mem_manifests.get(mailbox_id) else {
+                return Ok(None);
+            };
+            let res = bincode::deserialize::<TransferManifest>(raw.as_slice())
+                .map_err(|e| AegisError::Serialization(format!("manifest decode error: {e}")));
+            return Ok(Some(res?));
         }
         let mut raw = fs::read(&meta.path)?;
         let res = bincode::deserialize::<TransferManifest>(&raw)
@@ -418,17 +499,23 @@ impl RelayStorage {
             )));
         }
 
-        let path = self.shard_path(&mailbox_id, shard.shard_index);
-        {
-            let mut f = OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(&path)?;
-            f.write_all(&encoded)?;
-            f.sync_all()?;
-        }
-        encoded.zeroize();
+        let path = if self.in_memory_only {
+            self.mem_shards.insert(key, encoded);
+            PathBuf::new()
+        } else {
+            let path = self.shard_path(&mailbox_id, shard.shard_index);
+            {
+                let mut f = OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(true)
+                    .open(&path)?;
+                f.write_all(&encoded)?;
+                f.sync_all()?;
+            }
+            encoded.zeroize();
+            path
+        };
 
         let ttl = self.effective_expiry(shard.ttl_expiry_unix, now);
         self.shards.insert(
@@ -471,25 +558,34 @@ impl RelayStorage {
         for (idx, meta) in keys {
             if now > meta.ttl_expiry_unix {
                 // Lazily zeroize expired shard if reaper hasn't run yet
-                if let Some((_, removed)) = self.shards.remove(&(*mailbox_id, idx)) {
-                    let _ = self.zeroize_removed_file(&removed.path, removed.size_bytes);
+                let key = (*mailbox_id, idx);
+                if let Some((_, removed)) = self.shards.remove(&key) {
+                    let _ = self.zeroize_removed_shard(&key, removed.size_bytes, &removed.path);
                 }
                 continue;
             }
-            if !meta.path.exists() {
-                continue;
+            if self.in_memory_only {
+                let Some(raw) = self.mem_shards.get(&(*mailbox_id, idx)) else {
+                    continue;
+                };
+                let parsed = bincode::deserialize::<EncryptedShard>(raw.as_slice())
+                    .map_err(|e| AegisError::Serialization(format!("shard decode error: {e}")));
+                out.push(parsed?);
+            } else {
+                if !meta.path.exists() {
+                    continue;
+                }
+                let mut raw = fs::read(&meta.path)?;
+                let parsed = bincode::deserialize::<EncryptedShard>(&raw)
+                    .map_err(|e| AegisError::Serialization(format!("shard decode error: {e}")));
+                raw.zeroize();
+                out.push(parsed?);
             }
-            let mut raw = fs::read(&meta.path)?;
-            let parsed = bincode::deserialize::<EncryptedShard>(&raw)
-                .map_err(|e| AegisError::Serialization(format!("shard decode error: {e}")));
-            raw.zeroize();
-            out.push(parsed?);
         }
         Ok(out)
     }
 
-    fn zeroize_removed_file(&self, path: &Path, recorded_size: u64) -> AegisResult<u64> {
-        let zeroized = secure_zeroize_and_unlink(path, None)?;
+    fn decrement_used_and_record_zeroized(&self, recorded_size: u64, zeroized: u64) {
         loop {
             let curr = self.used_bytes.load(Ordering::SeqCst);
             let next = curr.saturating_sub(recorded_size);
@@ -503,7 +599,56 @@ impl RelayStorage {
         }
         self.total_zeroized_bytes
             .fetch_add(zeroized, Ordering::SeqCst);
+    }
+
+    fn zeroize_removed_file(&self, path: &Path, recorded_size: u64) -> AegisResult<u64> {
+        let zeroized = secure_zeroize_and_unlink(path, None)?;
+        self.decrement_used_and_record_zeroized(recorded_size, zeroized);
         Ok(zeroized)
+    }
+
+    fn zeroize_removed_shard(
+        &self,
+        key: &(MailboxId, usize),
+        recorded_size: u64,
+        path: &Path,
+    ) -> AegisResult<u64> {
+        if self.in_memory_only {
+            let zeroized = if let Some((_, mut buf)) = self.mem_shards.remove(key) {
+                let len = buf.len() as u64;
+                buf.zeroize();
+                buf.clear();
+                len.max(recorded_size)
+            } else {
+                0
+            };
+            self.decrement_used_and_record_zeroized(recorded_size, zeroized);
+            Ok(zeroized)
+        } else {
+            self.zeroize_removed_file(path, recorded_size)
+        }
+    }
+
+    fn zeroize_removed_manifest(
+        &self,
+        mailbox_id: &MailboxId,
+        recorded_size: u64,
+        path: &Path,
+    ) -> AegisResult<u64> {
+        if self.in_memory_only {
+            let zeroized = if let Some((_, mut buf)) = self.mem_manifests.remove(mailbox_id) {
+                let len = buf.len() as u64;
+                buf.zeroize();
+                buf.clear();
+                len.max(recorded_size)
+            } else {
+                0
+            };
+            self.decrement_used_and_record_zeroized(recorded_size, zeroized);
+            Ok(zeroized)
+        } else {
+            self.zeroize_removed_file(path, recorded_size)
+        }
     }
 
     /// Verifies `PurgeToken` against `purge_commit`, then immediately zeroizes and unlinks
@@ -514,9 +659,7 @@ impl RelayStorage {
         token: &PurgeToken,
     ) -> AegisResult<PurgeOutcome> {
         if &token.mailbox_id != mailbox_id {
-            return Err(AegisError::Relay(
-                "PurgeToken mailbox_id mismatch".into(),
-            ));
+            return Err(AegisError::Relay("PurgeToken mailbox_id mismatch".into()));
         }
 
         let _guard = self.write_lock.lock();
@@ -554,18 +697,22 @@ impl RelayStorage {
         let mut zeroized_bytes = 0u64;
         for key in shard_keys {
             if let Some((_, meta)) = self.shards.remove(&key) {
-                zeroized_bytes += self.zeroize_removed_file(&meta.path, meta.size_bytes)?;
+                zeroized_bytes += self.zeroize_removed_shard(&key, meta.size_bytes, &meta.path)?;
                 purged_shards += 1;
             }
         }
 
         if let Some((_, manifest_meta)) = self.manifests.remove(mailbox_id) {
-            zeroized_bytes +=
-                self.zeroize_removed_file(&manifest_meta.path, manifest_meta.size_bytes)?;
+            zeroized_bytes += self.zeroize_removed_manifest(
+                mailbox_id,
+                manifest_meta.size_bytes,
+                &manifest_meta.path,
+            )?;
         }
 
         self.mailbox_commits.remove(mailbox_id);
         self.purged_mailboxes.insert(*mailbox_id);
+        self.purge_notify.notify_waiters();
 
         Ok(PurgeOutcome {
             mailbox_id: *mailbox_id,
@@ -597,7 +744,7 @@ impl RelayStorage {
 
         for key in expired_shards {
             if let Some((_, meta)) = self.shards.remove(&key) {
-                zeroized_bytes += self.zeroize_removed_file(&meta.path, meta.size_bytes)?;
+                zeroized_bytes += self.zeroize_removed_shard(&key, meta.size_bytes, &meta.path)?;
                 removed_count += 1;
                 if !touched_mailboxes.contains(&key.0) {
                     touched_mailboxes.push(key.0);
@@ -619,7 +766,8 @@ impl RelayStorage {
 
         for mb in expired_manifests {
             if let Some((_, meta)) = self.manifests.remove(&mb) {
-                zeroized_bytes += self.zeroize_removed_file(&meta.path, meta.size_bytes)?;
+                zeroized_bytes +=
+                    self.zeroize_removed_manifest(&mb, meta.size_bytes, &meta.path)?;
                 removed_count += 1;
                 if !touched_mailboxes.contains(&mb) {
                     touched_mailboxes.push(mb);
@@ -627,13 +775,18 @@ impl RelayStorage {
             }
         }
 
+        let mut purged_any = false;
         for mb in touched_mailboxes {
             let has_shards = self.shards.iter().any(|e| e.key().0 == mb);
             let has_manifest = self.manifests.contains_key(&mb);
             if !has_shards && !has_manifest {
                 self.mailbox_commits.remove(&mb);
                 self.purged_mailboxes.insert(mb);
+                purged_any = true;
             }
+        }
+        if purged_any {
+            self.purge_notify.notify_waiters();
         }
 
         Ok((removed_count, zeroized_bytes))
