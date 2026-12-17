@@ -1,6 +1,5 @@
 # AegisTransit Supply-Chain & License Policy (cargo-deny v0.16+)
-# Run locally: cargo deny check --all-features
-version = 2
+# Run locally: cargo deny check
 
 [graph]
 targets = [
@@ -58,6 +57,7 @@ allow = [
 # transitive crates (e.g., ark-ff, rand, getrandom, syn, hashbrown, windows-sys).
 multiple-versions = "warn"
 wildcards = "deny"
+allow-wildcard-paths = true
 highlight = "all"
 allow = []
 deny = []

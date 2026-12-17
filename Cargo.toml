@@ -25,13 +25,13 @@ categories = ["cryptography", "network-programming", "command-line-utilities"]
 
 [workspace.dependencies]
 # Internal workspace crates
-aegis-types = { path = "crates/aegis-types" }
-aegis-crypto = { path = "crates/aegis-crypto" }
-aegis-erasure = { path = "crates/aegis-erasure" }
-aegis-net = { path = "crates/aegis-net" }
-aegis-relay = { path = "crates/aegis-relay" }
-aegis-ledger = { path = "crates/aegis-ledger" }
-aegis-zk = { path = "crates/aegis-zk" }
+aegis-types = { version = "0.1.1", path = "crates/aegis-types" }
+aegis-crypto = { version = "0.1.1", path = "crates/aegis-crypto" }
+aegis-erasure = { version = "0.1.1", path = "crates/aegis-erasure" }
+aegis-net = { version = "0.1.1", path = "crates/aegis-net" }
+aegis-relay = { version = "0.1.1", path = "crates/aegis-relay" }
+aegis-ledger = { version = "0.1.1", path = "crates/aegis-ledger" }
+aegis-zk = { version = "0.1.1", path = "crates/aegis-zk" }
 
 # Serialization & Core Utilities
 serde = { version = "1.0", features = ["derive"] }
