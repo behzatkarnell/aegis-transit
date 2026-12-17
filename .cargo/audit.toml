@@ -7,4 +7,10 @@ ignore = [
     # reed-solomon-erasure does not invoke IterMut or panicking LruCache::pop paths.
     "RUSTSEC-2026-0002",
     "RUSTSEC-2026-0253",
+    # Transitive curve25519-dalek 4.1.3 via ed25519-dalek 2.2.0 / x25519-dalek 2.0.1;
+    # Per RUSTSEC-2026-0620, 4.0.0-4.1.3 AVX-512 bug only triggers on nightly Rust (CI & releases build on stable).
+    "RUSTSEC-2026-0620",
+    # Transitive crypto-bigint 0.5.5 via k256 0.13.4; no stable RustCrypto 0.14 release exists yet,
+    # and EVM voucher/pre-receipt signatures cover public session hashes rather than long-term private ops on untrusted hosts.
+    "RUSTSEC-2026-0387",
 ]
