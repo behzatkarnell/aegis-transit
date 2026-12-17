@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Flame, Gavel, Loader2, Play, Zap } from 'lucide-react';
+import { ChevronDown, Flame, Loader2, Play, Zap } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
 import type { AegisSystemState, RelayNodeState } from '../types/aegis';
-import { formatBytes, truncateHash } from '../utils/cryptoFormat';
+import { formatBytes } from '../utils/cryptoFormat';
 
 export type QuickScenarioKind = 'transit' | 'crash4';
 
@@ -20,39 +20,26 @@ interface TransitCanvasSimProps {
   activeScenario: string | null;
   events: SimTelemetryEvent[];
   onQuickScenario: (kind: QuickScenarioKind) => Promise<void>;
-  onSimulateFraud: () => Promise<void>;
   onPurgeRelays: () => Promise<void>;
   onToggleRelay: (relay: RelayNodeState) => Promise<void>;
 }
 
 interface PacketParticle {
   id: number;
-  segment: 's2m' | 'm2r' | 'r2b' | 'slash';
+  segment: 's2r' | 'r2b';
   relayIdx: number;
   t: number;
   speed: number;
   color: string;
-  poisoned: boolean;
-  size: number;
   trail: Array<{ x: number; y: number }>;
 }
 
-interface Shockwave {
+interface RingPulse {
   x: number;
   y: number;
   radius: number;
   maxRadius: number;
   alpha: number;
-  color: string;
-  label?: string;
-}
-
-interface Spark {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  life: number;
   color: string;
 }
 
@@ -79,6 +66,8 @@ function quadBezier(
   };
 }
 
+const TEN_RELAY_X_FRACS = [0.27, 0.385, 0.5, 0.615, 0.73];
+
 export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
   t,
   systemState,
@@ -86,7 +75,6 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
   activeScenario,
   events,
   onQuickScenario,
-  onSimulateFraud,
   onPurgeRelays,
   onToggleRelay,
 }) => {
@@ -102,79 +90,70 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
   const hoveredRelayIdxRef = useRef<number | null>(null);
   const relayPositionsRef = useRef<RelayLayoutPos[]>([]);
   const particlesRef = useRef<PacketParticle[]>([]);
-  const shockwavesRef = useRef<Shockwave[]>([]);
-  const sparksRef = useRef<Spark[]>([]);
+  const pulsesRef = useRef<RingPulse[]>([]);
   const nextParticleIdRef = useRef<number>(1);
   const lastSessionSigRef = useRef<string>('');
   const lastFraudSigRef = useRef<string>('');
   const lastPurgeSigRef = useRef<boolean>(false);
 
+  const [canvasWidth, setCanvasWidth] = useState<number>(800);
+  const [eventsOpen, setEventsOpen] = useState<boolean>(true);
   const [hoveredRelay, setHoveredRelay] = useState<{
     relay: RelayNodeState;
     x: number;
     y: number;
   } | null>(null);
 
+  const totalRelays = systemState.relays.length || 10;
   const onlineRelayCount = useMemo(
-    () => systemState.relays.filter((r) => r.status === 'ONLINE_STORING').length,
+    () =>
+      systemState.relays.length > 0
+        ? systemState.relays.filter((r) => r.status !== 'OFFLINE_CRASHED').length
+        : 10,
     [systemState.relays]
   );
 
-  // Trigger particle bursts & shockwaves when real backend state changes
+  // Trigger clean particle bursts & ring pulses on real backend events
   useEffect(() => {
     const sess = systemState.session;
     const fraud = systemState.last_fraud_proof;
-    const purged = Boolean(sess?.purge_executed) || systemState.relays.some((r) => r.status === 'ZEROIZED_PURGED');
+    const purged =
+      Boolean(sess?.purge_executed) ||
+      systemState.relays.some((r) => r.status === 'ZEROIZED_PURGED');
 
     const sessSig = sess ? `${sess.session_id}:${sess.total_chunks}:${sess.completed}` : '';
     if (sessSig && sessSig !== lastSessionSigRef.current) {
       lastSessionSigRef.current = sessSig;
       const relays = systemState.relays;
-      for (let i = 0; i < 24; i += 1) {
-        const onlineList = relays.filter((r) => r.status !== 'OFFLINE_CRASHED');
-        const target = onlineList.length > 0 ? onlineList[i % onlineList.length].index : i % 10;
+      const alive = relays.filter((r) => r.status !== 'OFFLINE_CRASHED');
+      for (let i = 0; i < 16; i += 1) {
+        const target = alive.length > 0 ? alive[i % alive.length].index : i % 10;
         particlesRef.current.push({
           id: nextParticleIdRef.current++,
-          segment: i % 3 === 0 ? 's2m' : i % 3 === 1 ? 'm2r' : 'r2b',
+          segment: i % 2 === 0 ? 's2r' : 'r2b',
           relayIdx: target,
-          t: (i % 5) * 0.08,
-          speed: 0.011 + Math.random() * 0.008,
-          color: sess?.error ? '#EF4444' : '#4ADE80',
-          poisoned: Boolean(sess?.error && i % 4 === 0),
-          size: 3.4,
+          t: (i % 4) * 0.1,
+          speed: 0.012 + Math.random() * 0.006,
+          color: sess?.error ? '#F43F5E' : '#10B981',
           trail: [],
         });
       }
     }
 
-    const fraudSig = fraud ? `${fraud.session_id}:${fraud.corrupted_chunk_idx}:${fraud.block_height ?? 0}` : '';
+    const fraudSig = fraud
+      ? `${fraud.session_id}:${fraud.corrupted_chunk_idx}:${fraud.block_height ?? 0}`
+      : '';
     if (fraudSig && fraudSig !== lastFraudSigRef.current) {
       lastFraudSigRef.current = fraudSig;
-      for (let i = 0; i < 12; i += 1) {
-        particlesRef.current.push({
-          id: nextParticleIdRef.current++,
-          segment: 'slash',
-          relayIdx: 0,
-          t: i * 0.05,
-          speed: 0.018,
-          color: '#EF4444',
-          poisoned: true,
-          size: 4.2,
-          trail: [],
-        });
-      }
       const canvas = canvasRef.current;
       if (canvas) {
-        const w = canvas.clientWidth;
-        const h = canvas.clientHeight;
-        shockwavesRef.current.push({
-          x: w * 0.5,
-          y: h * 0.84,
-          radius: 10,
-          maxRadius: 180,
-          alpha: 0.95,
-          color: '#EF4444',
-          label: `SLASHED #${fraud?.corrupted_chunk_idx ?? 0}`,
+        pulsesRef.current.push({
+          x: canvas.clientWidth * 0.9,
+          y: canvas.clientHeight * 0.5,
+          radius: 18,
+          maxRadius: 72,
+          alpha: 0.8,
+          color: '#F43F5E',
         });
       }
     }
@@ -182,13 +161,13 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
     if (purged && !lastPurgeSigRef.current) {
       lastPurgeSigRef.current = true;
       for (const pos of relayPositionsRef.current) {
-        shockwavesRef.current.push({
+        pulsesRef.current.push({
           x: pos.x,
           y: pos.y,
-          radius: 8,
-          maxRadius: 56,
-          alpha: 0.9,
-          color: '#FF4F17',
+          radius: 12,
+          maxRadius: 42,
+          alpha: 0.75,
+          color: '#F59E0B',
         });
       }
     } else if (!purged) {
@@ -206,12 +185,13 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
     if (!ctx) return;
 
     let width = container.clientWidth;
-    let height = 340;
+    let height = 360;
 
     const resize = () => {
       if (!container || !canvas) return;
-      width = Math.max(320, container.clientWidth);
-      height = width < 640 ? 310 : 350;
+      width = Math.max(300, container.clientWidth);
+      height = width < 640 ? 300 : 360;
+      setCanvasWidth(width);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
@@ -232,129 +212,81 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
       const st = stateRef.current;
       const labels = tRef.current;
       const relays = st.relays;
-      const totalRelays = Math.max(1, relays.length || 10);
 
-      // Matte Obsidian Canvas Surface
-      ctx.fillStyle = '#0B0B0C';
+      // Pure flat matte card background
+      ctx.fillStyle = '#111113';
       ctx.fillRect(0, 0, width, height);
 
-      // Subtle architectural coordinate grid
-      ctx.strokeStyle = 'rgba(255,255,255,0.032)';
-      ctx.lineWidth = 1;
-      for (let gx = 0; gx < width; gx += 36) {
-        ctx.beginPath();
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, height);
-        ctx.stroke();
-      }
-      for (let gy = 0; gy < height; gy += 36) {
-        ctx.beginPath();
-        ctx.moveTo(0, gy);
-        ctx.lineTo(width, gy);
-        ctx.stroke();
-      }
+      const isMobile = width < 560;
+      const endpointR = isMobile ? 18 : 22;
+      const relayR = isMobile ? 12 : 14;
+      const centerY = height * 0.5;
+      const senderX = width * 0.1;
+      const receiverX = width * 0.9;
 
-      // Corner optical fiducials
-      ctx.strokeStyle = '#34343C';
-      ctx.lineWidth = 1;
-      const corners = [
-        [10, 10, 1, 1],
-        [width - 10, 10, -1, 1],
-        [10, height - 10, 1, -1],
-        [width - 10, height - 10, -1, -1],
-      ];
-      for (const [cx, cy, dx, dy] of corners) {
-        ctx.beginPath();
-        ctx.moveTo(cx, cy + dy * 10);
-        ctx.lineTo(cx, cy);
-        ctx.lineTo(cx + dx * 10, cy);
-        ctx.stroke();
-      }
-
-      // Key Node Coordinates
-      const mainY = height * 0.41;
-      const senderX = width * 0.11;
-      const mailboxX = width * 0.30;
-      const swarmCenterX = width * 0.58;
-      const receiverX = width * 0.88;
-      const ledgerX = width * 0.50;
-      const ledgerY = height * 0.85;
-
-      // Compute Relay Nodes in staggered dual-arc constellation
-      const positions: RelayLayoutPos[] = [];
-      const fallbackRelays: RelayNodeState[] =
+      // Build fallback 10 relays if backend hasn't populated yet
+      const relayList: RelayNodeState[] =
         relays.length > 0
           ? relays
           : Array.from({ length: 10 }, (_, idx) => ({
               index: idx,
               relay_id: `relay-${idx + 1}`,
-              label: `R-${String(idx + 1).padStart(2, '0')}`,
+              label: `R${idx + 1}`,
               status: 'ONLINE_STORING',
               shard_index: idx,
               stored_bytes: 0,
               purge_committed: false,
             }));
 
-      const cols = totalRelays > 8 ? 2 : 1;
-      const perCol = Math.ceil(fallbackRelays.length / cols);
-      const colSpread = width < 640 ? 48 : 82;
-      const rowTop = 44;
-      const rowBottom = height * 0.68;
+      // Balanced 2-row x 5-column Constellation Geometry
+      const positions: RelayLayoutPos[] = [];
+      const row0Y = height * 0.3;
+      const row1Y = height * 0.7;
 
-      fallbackRelays.forEach((relay, idx) => {
-        const col = cols === 2 ? idx % 2 : 0;
-        const row = cols === 2 ? Math.floor(idx / 2) : idx;
-        const rowsInThisCol = cols === 2 ? Math.ceil((fallbackRelays.length - col) / 2) : fallbackRelays.length;
-        const tY = rowsInThisCol <= 1 ? 0.5 : row / (Math.max(1, perCol - 1));
-        const rx = swarmCenterX + (col === 0 ? -colSpread * 0.65 : colSpread * 0.72);
-        const ry = rowTop + tY * (rowBottom - rowTop) + (col === 1 ? 12 : -6);
-        positions.push({ x: rx, y: ry, r: width < 640 ? 11 : 13, relay });
-      });
+      if (relayList.length === 10) {
+        relayList.forEach((relay, idx) => {
+          const row = idx < 5 ? 0 : 1;
+          const col = idx % 5;
+          const rx = width * TEN_RELAY_X_FRACS[col];
+          const ry = row === 0 ? row0Y : row1Y;
+          positions.push({ x: rx, y: ry, r: relayR, relay });
+        });
+      } else {
+        const colsPerRow = Math.max(1, Math.ceil(relayList.length / 2));
+        relayList.forEach((relay, idx) => {
+          const row = idx < colsPerRow ? 0 : 1;
+          const col = idx < colsPerRow ? idx : idx - colsPerRow;
+          const frac =
+            colsPerRow === 1 ? 0.5 : 0.27 + (col / (colsPerRow - 1)) * (0.73 - 0.27);
+          const rx = width * frac;
+          const ry = row === 0 ? row0Y : row1Y;
+          positions.push({ x: rx, y: ry, r: relayR, relay });
+        });
+      }
       relayPositionsRef.current = positions;
 
-      // Spawn ambient carrier packets periodically
-      const spawnRate = st.session?.active ? 5 : 22;
-      if (frame % spawnRate === 0) {
-        const alive = positions.filter((p) => p.relay.status !== 'OFFLINE_CRASHED');
-        const target = alive.length > 0 ? alive[(frame / spawnRate) % alive.length | 0] : positions[0];
-        if (target) {
-          const segRoll = (frame / spawnRate) % 3;
-          const segment: PacketParticle['segment'] =
-            segRoll === 0 ? 's2m' : segRoll === 1 ? 'm2r' : 'r2b';
-          const isSlashed = st.settlement?.status === 'DisputedSlashed';
+      const isTransferActive = Boolean(st.session?.active);
+      const isTransferCompleted = Boolean(st.session?.completed && !st.session?.error);
+
+      // Spawn subtle flowing packet dots
+      const spawnEvery = isTransferActive ? 10 : 28;
+      if (frame % spawnEvery === 0) {
+        const alive = positions.filter((p) => p.relay.status === 'ONLINE_STORING');
+        if (alive.length > 0) {
+          const target = alive[((frame / spawnEvery) | 0) % alive.length];
           particlesRef.current.push({
             id: nextParticleIdRef.current++,
-            segment,
+            segment: ((frame / spawnEvery) | 0) % 2 === 0 ? 's2r' : 'r2b',
             relayIdx: target.relay.index,
             t: 0,
-            speed: st.session?.completed ? 0.011 : 0.0085,
-            color: isSlashed
-              ? '#EF4444'
-              : target.relay.status === 'ZEROIZED_PURGED'
-                ? '#FF4F17'
-                : st.session?.completed
-                  ? '#4ADE80'
-                  : '#FF4F17',
-            poisoned: false,
-            size: 2.6,
+            speed: isTransferActive ? 0.014 : 0.0085,
+            color: st.settlement?.status === 'DisputedSlashed' ? '#F43F5E' : '#10B981',
             trail: [],
           });
         }
       }
 
-      // Draw Link: Sender -> Blind Mailbox
-      ctx.save();
-      ctx.setLineDash([4, 5]);
-      ctx.lineDashOffset = -frame * 0.35;
-      ctx.strokeStyle = '#3B3B45';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(senderX + 26, mainY);
-      ctx.lineTo(mailboxX - 24, mainY);
-      ctx.stroke();
-      ctx.restore();
-
-      // Draw Links: Mailbox -> Relay -> Receiver
+      // Draw restrained quadratic Bezier links: Sender -> Relay -> Receiver
       for (const pos of positions) {
         const isCrashed = pos.relay.status === 'OFFLINE_CRASHED';
         const isPurged = pos.relay.status === 'ZEROIZED_PURGED';
@@ -362,231 +294,150 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
 
         ctx.save();
         if (isCrashed) {
-          ctx.setLineDash([3, 4]);
-          ctx.strokeStyle = 'rgba(239, 68, 68, 0.28)';
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = isHovered ? 'rgba(244, 63, 94, 0.5)' : 'rgba(244, 63, 94, 0.22)';
           ctx.lineWidth = 1;
         } else if (isPurged) {
           ctx.setLineDash([2, 4]);
-          ctx.strokeStyle = isHovered ? 'rgba(255, 79, 23, 0.7)' : 'rgba(255, 79, 23, 0.26)';
-          ctx.lineWidth = 1.1;
+          ctx.strokeStyle = isHovered ? 'rgba(245, 158, 11, 0.55)' : 'rgba(245, 158, 11, 0.24)';
+          ctx.lineWidth = 1;
+        } else if (isHovered || isTransferActive) {
+          ctx.strokeStyle = 'rgba(16, 185, 129, 0.36)';
+          ctx.lineWidth = isHovered ? 1.6 : 1.25;
         } else {
-          ctx.strokeStyle = isHovered ? 'rgba(244, 243, 238, 0.6)' : 'rgba(158, 156, 149, 0.22)';
-          ctx.lineWidth = isHovered ? 1.5 : 1;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+          ctx.lineWidth = 1;
         }
 
-        // Mailbox -> Relay
+        const sStartX = senderX + endpointR + 4;
+        const rLeftX = pos.x - pos.r - 3;
+        const sCtrlX = sStartX + (rLeftX - sStartX) * 0.4;
+
         ctx.beginPath();
-        ctx.moveTo(mailboxX + 20, mainY);
-        ctx.quadraticCurveTo((mailboxX + pos.x) * 0.5, mainY * 0.8 + pos.y * 0.2, pos.x - pos.r, pos.y);
+        ctx.moveTo(sStartX, centerY);
+        ctx.quadraticCurveTo(sCtrlX, centerY, rLeftX, pos.y);
         ctx.stroke();
 
-        // Relay -> Receiver
+        const rRightX = pos.x + pos.r + 3;
+        const rxEndX = receiverX - endpointR - 4;
+        const rCtrlX = rxEndX - (rxEndX - rRightX) * 0.4;
+
         ctx.beginPath();
-        ctx.moveTo(pos.x + pos.r, pos.y);
-        ctx.quadraticCurveTo((pos.x + receiverX) * 0.5, pos.y * 0.2 + mainY * 0.8, receiverX - 24, mainY);
+        ctx.moveTo(rRightX, pos.y);
+        ctx.quadraticCurveTo(rCtrlX, centerY, rxEndX, centerY);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Draw Control Plane Links: Sender -> Ledger & Receiver -> Ledger
-      ctx.save();
-      ctx.setLineDash([2, 4]);
-      ctx.strokeStyle =
-        st.settlement?.status === 'DisputedSlashed' ? 'rgba(239,68,68,0.55)' : 'rgba(245,158,11,0.28)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(senderX, mainY + 26);
-      ctx.quadraticCurveTo(senderX + 20, ledgerY, ledgerX - 110, ledgerY);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(receiverX, mainY + 26);
-      ctx.quadraticCurveTo(receiverX - 20, ledgerY, ledgerX + 110, ledgerY);
-      ctx.stroke();
-      ctx.restore();
-
-      // Update & Draw Packet Particles with fading trails
+      // Update & draw packet particles with short clean trails
       const aliveParticles: PacketParticle[] = [];
       for (const p of particlesRef.current) {
         p.t += p.speed;
         if (p.t >= 1) continue;
 
-        let pt = { x: 0, y: 0 };
-        if (p.segment === 's2m') {
-          pt = {
-            x: senderX + 26 + (mailboxX - 24 - (senderX + 26)) * p.t,
-            y: mainY,
-          };
-        } else if (p.segment === 'm2r') {
-          const target = positions.find((pos) => pos.relay.index === p.relayIdx) ?? positions[0];
-          if (!target || target.relay.status === 'OFFLINE_CRASHED') continue;
-          pt = quadBezier(
-            mailboxX + 20,
-            mainY,
-            (mailboxX + target.x) * 0.5,
-            mainY * 0.8 + target.y * 0.2,
-            target.x - target.r,
-            target.y,
-            p.t
-          );
-        } else if (p.segment === 'r2b') {
-          const target = positions.find((pos) => pos.relay.index === p.relayIdx) ?? positions[0];
-          if (!target || target.relay.status === 'OFFLINE_CRASHED') continue;
-          pt = quadBezier(
-            target.x + target.r,
-            target.y,
-            (target.x + receiverX) * 0.5,
-            target.y * 0.2 + mainY * 0.8,
-            receiverX - 24,
-            mainY,
-            p.t
-          );
-        } else {
-          pt = quadBezier(receiverX, mainY + 26, receiverX - 40, ledgerY, ledgerX + 95, ledgerY, p.t);
-        }
+        const target = positions.find((pos) => pos.relay.index === p.relayIdx);
+        if (!target || target.relay.status === 'OFFLINE_CRASHED') continue;
+
+        const sStartX = senderX + endpointR + 4;
+        const rLeftX = target.x - target.r - 3;
+        const rRightX = target.x + target.r + 3;
+        const rxEndX = receiverX - endpointR - 4;
+
+        const pt =
+          p.segment === 's2r'
+            ? quadBezier(
+                sStartX,
+                centerY,
+                sStartX + (rLeftX - sStartX) * 0.4,
+                centerY,
+                rLeftX,
+                target.y,
+                p.t
+              )
+            : quadBezier(
+                rRightX,
+                target.y,
+                rxEndX - (rxEndX - rRightX) * 0.4,
+                centerY,
+                rxEndX,
+                centerY,
+                p.t
+              );
 
         p.trail.push({ x: pt.x, y: pt.y });
-        if (p.trail.length > 9) p.trail.shift();
+        if (p.trail.length > 7) p.trail.shift();
 
-        // Trail
         for (let k = 0; k < p.trail.length - 1; k += 1) {
-          const alpha = ((k + 1) / p.trail.length) * 0.55;
-          ctx.strokeStyle = p.poisoned
-            ? `rgba(239, 68, 68, ${alpha})`
-            : p.color === '#4ADE80'
-              ? `rgba(74, 222, 128, ${alpha})`
-              : `rgba(255, 79, 23, ${alpha})`;
-          ctx.lineWidth = p.size * 0.65;
+          const alpha = ((k + 1) / p.trail.length) * 0.45;
+          ctx.strokeStyle =
+            p.color === '#F43F5E'
+              ? `rgba(244, 63, 94, ${alpha})`
+              : `rgba(16, 185, 129, ${alpha})`;
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(p.trail[k].x, p.trail[k].y);
           ctx.lineTo(p.trail[k + 1].x, p.trail[k + 1].y);
           ctx.stroke();
         }
 
-        // Particle core
-        ctx.fillStyle = p.poisoned ? '#EF4444' : p.color;
+        ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, p.size, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, 2.5, 0, Math.PI * 2);
         ctx.fill();
 
         aliveParticles.push(p);
       }
       particlesRef.current = aliveParticles;
 
-      // Update & Draw Shockwaves
-      const nextWaves: Shockwave[] = [];
-      for (const sw of shockwavesRef.current) {
-        sw.radius += (sw.maxRadius - sw.radius) * 0.09 + 1.1;
-        sw.alpha *= 0.94;
-        if (sw.alpha > 0.04 && sw.radius < sw.maxRadius) {
+      // Update & draw ring pulses
+      const nextPulses: RingPulse[] = [];
+      for (const pulse of pulsesRef.current) {
+        pulse.radius += (pulse.maxRadius - pulse.radius) * 0.09 + 0.8;
+        pulse.alpha *= 0.93;
+        if (pulse.alpha > 0.04 && pulse.radius < pulse.maxRadius) {
           ctx.save();
-          ctx.strokeStyle = sw.color;
-          ctx.globalAlpha = sw.alpha;
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = pulse.color;
+          ctx.globalAlpha = pulse.alpha;
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+          ctx.arc(pulse.x, pulse.y, pulse.radius, 0, Math.PI * 2);
           ctx.stroke();
-          if (sw.label) {
-            ctx.fillStyle = sw.color;
-            ctx.font = '600 10px "JetBrains Mono", monospace';
-            ctx.textAlign = 'center';
-            ctx.fillText(sw.label, sw.x, sw.y - sw.radius - 6);
-          }
           ctx.restore();
-          nextWaves.push(sw);
+          nextPulses.push(pulse);
         }
       }
-      shockwavesRef.current = nextWaves;
+      pulsesRef.current = nextPulses;
 
-      // Update & Draw Click Sparks
-      const nextSparks: Spark[] = [];
-      for (const sp of sparksRef.current) {
-        sp.x += sp.vx;
-        sp.y += sp.vy;
-        sp.vx *= 0.93;
-        sp.vy *= 0.93;
-        sp.life -= 0.045;
-        if (sp.life > 0) {
-          ctx.save();
-          ctx.globalAlpha = sp.life;
-          ctx.fillStyle = sp.color;
-          ctx.fillRect(sp.x - 1.5, sp.y - 1.5, 3, 3);
-          ctx.restore();
-          nextSparks.push(sp);
-        }
+      // Draw Sender Node (10%, 50%)
+      if (isTransferActive) {
+        const haloAlpha = 0.14 + Math.sin(frame * 0.08) * 0.08;
+        ctx.fillStyle = `rgba(16, 185, 129, ${haloAlpha})`;
+        ctx.beginPath();
+        ctx.arc(senderX, centerY, endpointR + 8, 0, Math.PI * 2);
+        ctx.fill();
       }
-      sparksRef.current = nextSparks;
-
-      // Draw Sender Node
-      ctx.save();
-      ctx.translate(senderX, mainY);
-      ctx.rotate(frame * 0.008);
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = '#FF4F17';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.arc(0, 0, 27, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.fillStyle = '#111113';
-      ctx.strokeStyle = '#F4F3EE';
+      ctx.fillStyle = '#18181B';
+      ctx.strokeStyle = isTransferActive ? '#10B981' : 'rgba(255, 255, 255, 0.22)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(senderX, mainY, 20, 0, Math.PI * 2);
+      ctx.arc(senderX, centerY, endpointR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#FF4F17';
-      ctx.beginPath();
-      ctx.arc(senderX, mainY, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#F4F3EE';
-      ctx.font = '600 10px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('TX // SENDER', senderX, mainY + 40);
-      ctx.fillStyle = '#9E9C95';
-      ctx.font = '500 9px "JetBrains Mono", monospace';
-      ctx.fillText('ML-KEM-768', senderX, mainY + 53);
 
-      // Draw Blind Mailbox Node
-      ctx.save();
-      ctx.translate(mailboxX, mainY);
-      ctx.fillStyle = '#141417';
-      ctx.strokeStyle = st.session?.mailbox_id ? '#F4F3EE' : '#3A3A44';
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = '#FAFAFA';
       ctx.beginPath();
-      for (let s = 0; s < 6; s += 1) {
-        const ang = (Math.PI / 3) * s - Math.PI / 6;
-        const hx = Math.cos(ang) * 23;
-        const hy = Math.sin(ang) * 23;
-        if (s === 0) ctx.moveTo(hx, hy);
-        else ctx.lineTo(hx, hy);
-      }
-      ctx.closePath();
+      ctx.arc(senderX, centerY, 4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#F59E0B';
-      ctx.font = '700 9px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(
-        `RS(${st.session?.data_shards ?? 6},${st.session?.parity_shards ?? 4})`,
-        0,
-        3
-      );
-      ctx.restore();
-      ctx.fillStyle = '#F4F3EE';
-      ctx.font = '600 10px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(labels.sim.mailboxTag, mailboxX, mainY + 40);
-      ctx.fillStyle = '#9E9C95';
-      ctx.font = '500 9px "JetBrains Mono", monospace';
-      ctx.fillText(
-        st.session?.mailbox_id ? truncateHash(st.session.mailbox_id, 6, 4) : 'EPHEMERAL',
-        mailboxX,
-        mainY + 53
-      );
 
-      // Draw Interactive Relay Nodes
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#F4F4F5';
+      ctx.font = '500 12px "Inter", system-ui, sans-serif';
+      ctx.fillText(labels.swarm.senderNode, senderX, centerY + endpointR + 18);
+      ctx.fillStyle = '#71717A';
+      ctx.font = '400 11px "JetBrains Mono", monospace';
+      ctx.fillText('ML-KEM-768', senderX, centerY + endpointR + 34);
+
+      // Draw 10 Relay Nodes
       for (const pos of positions) {
         const { x, y, r, relay } = pos;
         const isCrashed = relay.status === 'OFFLINE_CRASHED';
@@ -594,15 +445,15 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
         const isHovered = hoveredRelayIdxRef.current === relay.index;
 
         if (isHovered) {
-          ctx.strokeStyle = '#F4F3EE';
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
-          ctx.arc(x, y, r + 5, 0, Math.PI * 2);
+          ctx.arc(x, y, r + 4, 0, Math.PI * 2);
           ctx.stroke();
         }
 
-        ctx.fillStyle = isCrashed ? '#1B0D0F' : isPurged ? '#14110F' : '#131614';
-        ctx.strokeStyle = isCrashed ? '#EF4444' : isPurged ? '#FF4F17' : '#4ADE80';
+        ctx.fillStyle = isCrashed ? '#1F0D12' : isPurged ? '#1F180B' : '#0D1F18';
+        ctx.strokeStyle = isCrashed ? '#F43F5E' : isPurged ? '#F59E0B' : '#10B981';
         ctx.lineWidth = isHovered ? 2 : 1.4;
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -610,96 +461,72 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
         ctx.stroke();
 
         if (isCrashed) {
-          ctx.strokeStyle = '#EF4444';
+          ctx.strokeStyle = '#F43F5E';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.moveTo(x - 5, y - 5);
-          ctx.lineTo(x + 5, y + 5);
-          ctx.moveTo(x + 5, y - 5);
-          ctx.lineTo(x - 5, y + 5);
+          ctx.moveTo(x - 4.5, y - 4.5);
+          ctx.lineTo(x + 4.5, y + 4.5);
+          ctx.moveTo(x + 4.5, y - 4.5);
+          ctx.lineTo(x - 4.5, y + 4.5);
           ctx.stroke();
         } else if (isPurged) {
-          ctx.fillStyle = '#FF4F17';
-          ctx.font = '700 8px "JetBrains Mono", monospace';
+          ctx.fillStyle = '#F59E0B';
+          ctx.font = '600 10px "JetBrains Mono", monospace';
           ctx.textAlign = 'center';
-          ctx.fillText('00', x, y + 3);
+          ctx.fillText('00', x, y + 3.5);
         } else {
-          ctx.fillStyle = '#4ADE80';
+          ctx.fillStyle = '#10B981';
           ctx.beginPath();
           ctx.arc(x, y, 3.2, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        ctx.fillStyle = isCrashed ? '#EF4444' : '#9E9C95';
-        ctx.font = '600 9px "JetBrains Mono", monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(relay.label ?? `R-${String(relay.index + 1).padStart(2, '0')}`, x + r + 5, y + 3);
+        // Centered short R1..R10 label cleanly underneath with background halo
+        const shortLabel = `R${relay.index + 1}`;
+        const labelY = y + r + 14;
+        ctx.font = '500 12px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#111113';
+        ctx.strokeText(shortLabel, x, labelY);
+        ctx.fillStyle = isCrashed ? '#FDA4AF' : isPurged ? '#FCD34D' : '#A1A1AA';
+        ctx.fillText(shortLabel, x, labelY);
       }
 
-      // Draw Receiver Node
-      const isRecvVerified = st.session?.completed && !st.session?.error;
-      ctx.save();
-      ctx.translate(receiverX, mainY);
-      ctx.rotate(-frame * 0.008);
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = st.settlement?.status === 'DisputedSlashed' ? '#EF4444' : '#4ADE80';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.arc(0, 0, 27, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.fillStyle = '#111113';
-      ctx.strokeStyle = isRecvVerified ? '#4ADE80' : '#F4F3EE';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(receiverX, mainY, 20, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = st.settlement?.status === 'DisputedSlashed' ? '#EF4444' : '#4ADE80';
-      ctx.beginPath();
-      ctx.arc(receiverX, mainY, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#F4F3EE';
-      ctx.font = '600 10px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('RX // RECEIVER', receiverX, mainY + 40);
-      ctx.fillStyle = '#9E9C95';
-      ctx.font = '500 9px "JetBrains Mono", monospace';
-      ctx.fillText('BLAKE3 + Sig_R', receiverX, mainY + 53);
-
-      // Draw Bottom BFT Ledger Control-Plane Rail
-      const railW = Math.min(340, width * 0.56);
-      const railH = 38;
-      const railX = ledgerX - railW / 2;
-      const railY = ledgerY - railH / 2;
-      ctx.fillStyle = '#111113';
+      // Draw Receiver Node (90%, 50%)
+      if (isTransferCompleted) {
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
+        ctx.beginPath();
+        ctx.arc(receiverX, centerY, endpointR + 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#18181B';
       ctx.strokeStyle =
         st.settlement?.status === 'DisputedSlashed'
-          ? '#EF4444'
-          : st.settlement?.status === 'Finalized'
-            ? '#4ADE80'
-            : '#2C2C33';
-      ctx.lineWidth = 1.3;
-      ctx.fillRect(railX, railY, railW, railH);
-      ctx.strokeRect(railX, railY, railW, railH);
+          ? '#F43F5E'
+          : isTransferCompleted
+            ? '#10B981'
+            : 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(receiverX, centerY, endpointR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-      ctx.fillStyle = '#F4F3EE';
-      ctx.font = '600 10px "JetBrains Mono", monospace';
+      ctx.fillStyle =
+        st.settlement?.status === 'DisputedSlashed' ? '#F43F5E' : '#10B981';
+      ctx.beginPath();
+      ctx.arc(receiverX, centerY, 4, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.textAlign = 'center';
-      const ledgerStateText = st.settlement
-        ? `${st.settlement.status.toUpperCase()}  //  BLK #${st.settlement.block_height}`
-        : `${labels.sim.ledgerTag}  //  BLK #${st.ledger_height ?? 0}`;
-      ctx.fillText(ledgerStateText, ledgerX, ledgerY - 2);
-      ctx.fillStyle = '#9E9C95';
-      ctx.font = '500 9px "JetBrains Mono", monospace';
-      ctx.fillText(
-        st.settlement?.c_transfer
-          ? `C_transfer: ${truncateHash(st.settlement.c_transfer, 8, 6)} • 0B PLAINTEXT`
-          : '3/4 ED25519 QUORUM • ZERO PLAINTEXT ON-CHAIN',
-        ledgerX,
-        ledgerY + 12
-      );
+      ctx.fillStyle = '#F4F4F5';
+      ctx.font = '500 12px "Inter", system-ui, sans-serif';
+      ctx.fillText(labels.swarm.receiverNode, receiverX, centerY + endpointR + 18);
+      ctx.fillStyle = '#71717A';
+      ctx.font = '400 11px "JetBrains Mono", monospace';
+      ctx.fillText('BLAKE3', receiverX, centerY + endpointR + 34);
 
       rafId = window.requestAnimationFrame(render);
     };
@@ -722,7 +549,7 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
     for (const pos of relayPositionsRef.current) {
       const dx = x - pos.x;
       const dy = y - pos.y;
-      if (dx * dx + dy * dy <= (pos.r + 7) * (pos.r + 7)) {
+      if (dx * dx + dy * dy <= (pos.r + 8) * (pos.r + 8)) {
         return pos;
       }
     }
@@ -746,52 +573,92 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
     if (!hit) return;
 
     const willCrash = hit.relay.status === 'ONLINE_STORING';
-    const burstColor = willCrash ? '#EF4444' : '#4ADE80';
-    for (let i = 0; i < 14; i += 1) {
-      const ang = (Math.PI * 2 * i) / 14 + Math.random() * 0.3;
-      const spd = 1.4 + Math.random() * 2.5;
-      sparksRef.current.push({
-        x: hit.x,
-        y: hit.y,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        life: 1,
-        color: burstColor,
-      });
-    }
+    pulsesRef.current.push({
+      x: hit.x,
+      y: hit.y,
+      radius: hit.r,
+      maxRadius: 40,
+      alpha: 0.75,
+      color: willCrash ? '#F43F5E' : '#10B981',
+    });
     void onToggleRelay(hit.relay);
   };
 
+  const clampedTooltipLeft = hoveredRelay
+    ? Math.min(Math.max(hoveredRelay.x, 96), Math.max(96, canvasWidth - 96))
+    : 0;
+
   return (
-    <section className="instrument-panel overflow-hidden">
-      {/* Top Instrument Calibration Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#26262B] bg-[#141416] px-4 py-2.5">
-        <div className="flex items-center gap-3">
-          <span className="inline-block h-2 w-2 bg-[#FF4F17]" />
-          <span className="instrument-label text-[#F4F3EE]">{t.sim.stageTag}</span>
-          <span className="hidden font-mono text-[11px] text-[#62615B] md:inline">
-            // {t.sim.clickRelayHint}
-          </span>
+    <section className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#111113]">
+      {/* Header Bar */}
+      <div className="flex flex-col gap-4 border-b border-white/[0.06] px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-100">{t.swarm.topologyTitle}</h2>
+          <p className="mt-0.5 text-xs text-zinc-400">
+            <span className="font-mono tabular-nums text-emerald-400">
+              {onlineRelayCount}/{totalRelays}
+            </span>{' '}
+            {t.swarm.stateOnline.toLowerCase()} · {t.sim.clickRelayHint}
+          </p>
         </div>
 
-        <div className="flex items-center gap-4 font-mono text-[11px]">
-          <span className="text-[#9E9C95]">
-            SWARM:{' '}
-            <strong className="text-[#4ADE80]">
-              {onlineRelayCount}/{systemState.relays.length || 10}
-            </strong>
-          </span>
-          <span className="text-[#9E9C95]">
-            CHUNKS: <strong className="text-[#F4F3EE]">{systemState.chunks.length}</strong>
-          </span>
-          <span className="text-[#9E9C95]">
-            {t.sim.fpsLabel}: <strong className="text-[#FF4F17]">LIVE</strong>
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void onQuickScenario('transit')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FAFAFA] px-3 py-1.5 text-xs font-medium text-[#09090B] transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {isBusy && activeScenario === 'transit' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {isBusy && activeScenario === 'transit'
+                ? t.sim.runningLabel
+                : t.sim.btnLiveTransit}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void onQuickScenario('crash4')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {isBusy && activeScenario === 'crash4' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+            ) : (
+              <Zap className="h-3.5 w-3.5 text-amber-400" />
+            )}
+            <span>
+              {isBusy && activeScenario === 'crash4' ? t.sim.runningLabel : t.sim.btnCrashSim}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void onPurgeRelays()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {isBusy && activeScenario === 'purge' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+            ) : (
+              <Flame className="h-3.5 w-3.5 text-zinc-400" />
+            )}
+            <span>
+              {isBusy && activeScenario === 'purge'
+                ? t.sim.runningLabel
+                : t.sim.btnZeroizeWave}
+            </span>
+          </button>
         </div>
       </div>
 
-      {/* Interactive 60 FPS Canvas Viewport */}
-      <div ref={containerRef} className="relative w-full select-none bg-[#0B0B0C]">
+      {/* Constellation Canvas */}
+      <div ref={containerRef} className="relative w-full select-none bg-[#111113]">
         <canvas
           ref={canvasRef}
           onMouseMove={handleCanvasMove}
@@ -800,125 +667,85 @@ export const TransitCanvasSim: React.FC<TransitCanvasSimProps> = ({
             setHoveredRelay(null);
           }}
           onClick={handleCanvasClick}
-          className={`block w-full ${hoveredRelay ? 'cursor-pointer' : 'cursor-crosshair'}`}
+          className={`block w-full ${hoveredRelay ? 'cursor-pointer' : 'cursor-default'}`}
         />
 
         {hoveredRelay && (
           <div
-            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full border border-[#34343C] bg-[#111113]/95 px-2.5 py-1.5 font-mono text-[10px] text-[#F4F3EE] shadow-xl"
-            style={{ left: hoveredRelay.x, top: Math.max(42, hoveredRelay.y - 16) }}
+            className="pointer-events-none absolute z-20 -translate-x-1/2 rounded-lg border border-white/10 bg-[#18181B]/95 px-3 py-2 text-xs text-zinc-100 shadow-xl"
+            style={{
+              left: clampedTooltipLeft,
+              top: hoveredRelay.y < 110 ? hoveredRelay.y + 26 : hoveredRelay.y - 68,
+            }}
           >
-            <div className="font-bold">
-              {hoveredRelay.relay.label ?? `R-${hoveredRelay.relay.index + 1}`} // SHARD #
-              {hoveredRelay.relay.shard_index ?? hoveredRelay.relay.index}
-            </div>
-            <div className="text-[#9E9C95]">
-              {formatBytes(hoveredRelay.relay.stored_bytes)} •{' '}
+            <div className="flex items-center gap-2 font-medium">
+              <span className="font-mono">R{hoveredRelay.relay.index + 1}</span>
               <span
-                className={
+                className={`text-xs ${
                   hoveredRelay.relay.status === 'ONLINE_STORING'
-                    ? 'text-[#EF4444]'
-                    : 'text-[#4ADE80]'
-                }
+                    ? 'text-emerald-400'
+                    : hoveredRelay.relay.status === 'OFFLINE_CRASHED'
+                      ? 'text-rose-400'
+                      : 'text-amber-400'
+                }`}
               >
                 {hoveredRelay.relay.status === 'ONLINE_STORING'
-                  ? t.sim.hoverClickToCrash
-                  : t.sim.hoverClickToRestore}
+                  ? t.swarm.stateOnline
+                  : hoveredRelay.relay.status === 'OFFLINE_CRASHED'
+                    ? t.swarm.stateOffline
+                    : t.swarm.statePurged}
               </span>
+            </div>
+            <div className="mt-0.5 font-mono text-xs text-zinc-400 tabular-nums">
+              {formatBytes(hoveredRelay.relay.stored_bytes)}
+            </div>
+            <div className="mt-1 text-xs text-zinc-400">
+              {hoveredRelay.relay.status === 'ONLINE_STORING'
+                ? t.sim.hoverClickToCrash
+                : t.sim.hoverClickToRestore}
             </div>
           </div>
         )}
       </div>
 
-      {/* Real-Backend 1-Click Scenario Simulator Strip */}
-      <div className="grid grid-cols-2 gap-px border-t border-[#26262B] bg-[#26262B] lg:grid-cols-4">
+      {/* Compact Collapsible Live Event Strip (max 3 latest events) */}
+      <div className="border-t border-white/[0.06] bg-[#0D0D0F] px-6 py-3">
         <button
           type="button"
-          disabled={isBusy}
-          onClick={() => void onQuickScenario('transit')}
-          className="flex items-center justify-center gap-2 bg-[#111113] px-3 py-3 font-mono text-xs font-semibold text-[#F4F3EE] transition hover:bg-[#1A1A1E] hover:text-[#FF4F17] disabled:cursor-not-allowed disabled:opacity-45"
+          onClick={() => setEventsOpen((v) => !v)}
+          className="flex w-full items-center justify-between text-xs font-medium text-zinc-400 transition hover:text-zinc-200"
         >
-          {isBusy && activeScenario === 'transit' ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF4F17]" />
-          ) : (
-            <Play className="h-3.5 w-3.5 text-[#FF4F17]" />
-          )}
-          <span>{isBusy && activeScenario === 'transit' ? t.sim.runningLabel : t.sim.btnLiveTransit}</span>
+          <span>{t.sim.recorderTitle}</span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 text-zinc-500 transition-transform ${
+              eventsOpen ? 'rotate-180' : ''
+            }`}
+          />
         </button>
 
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={() => void onQuickScenario('crash4')}
-          className="flex items-center justify-center gap-2 bg-[#111113] px-3 py-3 font-mono text-xs font-semibold text-[#F4F3EE] transition hover:bg-[#1A1A1E] hover:text-[#F59E0B] disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          {isBusy && activeScenario === 'crash4' ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F59E0B]" />
-          ) : (
-            <Zap className="h-3.5 w-3.5 text-[#F59E0B]" />
-          )}
-          <span>{isBusy && activeScenario === 'crash4' ? t.sim.runningLabel : t.sim.btnCrashSim}</span>
-        </button>
-
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={() => void onSimulateFraud()}
-          className="flex items-center justify-center gap-2 bg-[#111113] px-3 py-3 font-mono text-xs font-semibold text-[#F4F3EE] transition hover:bg-[#1A1A1E] hover:text-[#EF4444] disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          {isBusy && activeScenario === 'fraud' ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#EF4444]" />
-          ) : (
-            <Gavel className="h-3.5 w-3.5 text-[#EF4444]" />
-          )}
-          <span>{isBusy && activeScenario === 'fraud' ? t.sim.runningLabel : t.sim.btnFraudSlash}</span>
-        </button>
-
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={() => void onPurgeRelays()}
-          className="flex items-center justify-center gap-2 bg-[#111113] px-3 py-3 font-mono text-xs font-semibold text-[#F4F3EE] transition hover:bg-[#1A1A1E] hover:text-[#4ADE80] disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          {isBusy && activeScenario === 'purge' ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4ADE80]" />
-          ) : (
-            <Flame className="h-3.5 w-3.5 text-[#4ADE80]" />
-          )}
-          <span>{isBusy && activeScenario === 'purge' ? t.sim.runningLabel : t.sim.btnZeroizeWave}</span>
-        </button>
-      </div>
-
-      {/* Live Flight-Recorder Cryptographic Event Tape */}
-      <div className="border-t border-[#26262B] bg-[#09090A] px-4 py-2.5">
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#62615B]">
-            {t.sim.recorderTitle}
-          </span>
-          <span className="font-mono text-[10px] text-[#62615B]">
-            {systemState.pq_suite ?? 'Ed25519 + X25519 + ML-KEM-768'}
-          </span>
-        </div>
-        <div className="space-y-1 max-h-20 overflow-y-auto font-mono text-[11px]">
-          {events.slice(0, 4).map((ev) => {
-            const color =
-              ev.level === 'ok'
-                ? 'text-[#4ADE80]'
-                : ev.level === 'slash'
-                  ? 'text-[#EF4444]'
-                  : ev.level === 'warn'
-                    ? 'text-[#F59E0B]'
-                    : ev.level === 'purge'
-                      ? 'text-[#FF4F17]'
-                      : 'text-[#9E9C95]';
-            return (
-              <div key={ev.id} className="flex items-baseline gap-2.5 truncate">
-                <span className="shrink-0 text-[#62615B]">[{ev.ts}]</span>
-                <span className={`truncate ${color}`}>{ev.message}</span>
-              </div>
-            );
-          })}
-        </div>
+        {eventsOpen && (
+          <div className="mt-2 space-y-1.5">
+            {events.slice(0, 3).map((ev) => {
+              const dotColor =
+                ev.level === 'ok'
+                  ? 'bg-emerald-400'
+                  : ev.level === 'slash'
+                    ? 'bg-rose-400'
+                    : ev.level === 'warn' || ev.level === 'purge'
+                      ? 'bg-amber-400'
+                      : 'bg-zinc-500';
+              return (
+                <div key={ev.id} className="flex items-center gap-2.5 text-xs">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} />
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
+                    {ev.ts}
+                  </span>
+                  <span className="truncate text-zinc-300">{ev.message}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </section>
   );

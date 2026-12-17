@@ -2,20 +2,29 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   Download,
+  FileCode2,
   FileSearch,
-  Layers,
   Loader2,
   Lock,
   Play,
-  Radio,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
-import type { AegisSystemState, RoutingMode, StartTransferRequest, ZkDeliveryProof } from '../types/aegis';
-import { byteLikeToHex, CHUNK_SIZE_BYTES, formatBytes, readFileAsBase64 } from '../utils/cryptoFormat';
+import type {
+  AegisSystemState,
+  RoutingMode,
+  StartTransferRequest,
+  ZkDeliveryProof,
+} from '../types/aegis';
+import {
+  byteLikeToHex,
+  CHUNK_SIZE_BYTES,
+  formatBytes,
+  readFileAsBase64,
+} from '../utils/cryptoFormat';
 import { HashBadge } from './HashBadge';
 import { TooltipInfo } from './TooltipInfo';
 
@@ -27,10 +36,10 @@ interface Tab1Props {
   onOpenZkpInAuditor: (cert: ZkDeliveryProof) => void;
 }
 
-function previewFirstBytesHex(b64: string, maxBytes = 32): string {
+function previewFirstBytesHex(b64: string, maxBytes = 20): string {
   if (!b64) return '';
   try {
-    const bin = window.atob(b64.slice(0, 64));
+    const bin = window.atob(b64.slice(0, 48));
     const slice = bin.slice(0, maxBytes);
     const bytes: string[] = [];
     for (let i = 0; i < slice.length; i += 1) {
@@ -55,6 +64,7 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
   const [fileBase64, setFileBase64] = useState<string>('');
   const [fileError, setFileError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const [routingMode, setRoutingMode] = useState<RoutingMode>('BlindRelaySwarm');
   const [dataShards, setDataShards] = useState<number>(6);
@@ -66,7 +76,7 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
 
   const totalShards = dataShards + parityShards;
   const chunkCount = selectedFile ? Math.ceil(selectedFile.size / CHUNK_SIZE_BYTES) : 0;
-  const hexHead = useMemo(() => previewFirstBytesHex(fileBase64, 24), [fileBase64]);
+  const hexHead = useMemo(() => previewFirstBytesHex(fileBase64, 20), [fileBase64]);
 
   const handleFilePicked = async (file: File | null) => {
     if (!file) return;
@@ -80,6 +90,19 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
       setSelectedFile(null);
       setFileBase64('');
     }
+  };
+
+  const handleLoadSampleFile = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const byteLen = 256 * 1024 + 4096; // 266,240 B -> 5 x 64 KiB chunks
+    const bytes = new Uint8Array(byteLen);
+    for (let i = 0; i < byteLen; i += 1) {
+      bytes[i] = ((i * 73) ^ (i >> 5) ^ 0x5a) & 0xff;
+    }
+    const sampleFile = new File([bytes], 'sample-payload-260kb.bin', {
+      type: 'application/octet-stream',
+    });
+    await handleFilePicked(sampleFile);
   };
 
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
@@ -138,333 +161,332 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
     .replace('{k}', String(dataShards));
 
   return (
-    <div className="space-y-5">
-      {/* Section Header */}
-      <div className="flex flex-col gap-3 border-b border-[#26262B] pb-4 lg:flex-row lg:items-end lg:justify-between">
+    <div className="space-y-8">
+      {/* Page Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="instrument-label text-[#FF4F17]">01 // TRANSIT STUDIO</div>
-          <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-[#F4F3EE]">
-            {t.studio.title}
-          </h2>
-          <p className="mt-1 text-xs text-[#9E9C95]">{t.studio.subtitle}</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">{t.studio.title}</h1>
+          <p className="mt-1 text-sm text-zinc-400">{t.studio.subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-3 border border-[#26262B] bg-[#111113] px-3.5 py-2">
-          <Lock className="h-4 w-4 shrink-0 text-[#4ADE80]" />
-          <div>
-            <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#4ADE80]">
-              <span>{t.studio.pqBadgeTitle}</span>
-              <TooltipInfo text={t.studio.pqTooltip} />
-            </div>
-            <div className="font-mono text-[11px] text-[#F4F3EE]">{t.studio.pqBadgeDesc}</div>
-          </div>
+        <div className="inline-flex items-center gap-2 self-start rounded-full border border-white/[0.08] bg-[#111113] px-3 py-1.5 text-xs text-zinc-300 sm:self-auto">
+          <Lock className="h-3.5 w-3.5 text-emerald-400" />
+          <span className="font-mono text-xs">{t.studio.pqBadgeDesc}</span>
+          <TooltipInfo text={t.studio.pqTooltip} />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* Left Instrument Column: File Payload + Routing + Hardware Faders + Escrow */}
-        <form onSubmit={handleLaunch} className="space-y-4 xl:col-span-6">
-          {/* Payload Dropzone */}
-          <div className="instrument-panel p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="instrument-label">PAYLOAD INPUT // 64 KiB CHUNKING</span>
-              <span className="font-mono text-[10px] text-[#62615B]">CLIENT-SIDE FILEREADER</span>
-            </div>
+      {/* Main 2-Column Workspace */}
+      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+        {/* Left Column: File + Routing + Launch */}
+        <form onSubmit={handleLaunch} className="space-y-6 lg:col-span-6">
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            onChange={(e) => void handleFilePicked(e.target.files?.[0] ?? null)}
+          />
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              className="hidden"
-              onChange={(e) => void handleFilePicked(e.target.files?.[0] ?? null)}
-            />
-
-            {!selectedFile ? (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => void handleDrop(e)}
-                onClick={() => fileInputRef.current?.click()}
-                className={`flex cursor-pointer flex-col items-center justify-center border border-dashed px-6 py-8 text-center transition ${
-                  isDragging
-                    ? 'border-[#FF4F17] bg-[#1B120F]'
-                    : 'border-[#34343C] bg-[#0B0B0C] hover:border-[#9E9C95]'
-                }`}
-              >
-                <Upload className="mb-2.5 h-5 w-5 text-[#FF4F17]" />
-                <p className="font-display text-sm font-semibold text-[#F4F3EE]">
-                  {isDragging ? t.studio.dropzoneActive : t.studio.dropzoneTitle}
-                </p>
-                <p className="mt-1 max-w-md text-[11px] text-[#9E9C95]">{t.studio.dropzoneHint}</p>
+          {/* File Dropzone or Selected File */}
+          {!selectedFile ? (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => void handleDrop(e)}
+              onClick={() => fileInputRef.current?.click()}
+              className={`cursor-pointer rounded-xl border border-dashed p-8 text-center transition ${
+                isDragging
+                  ? 'border-zinc-300 bg-white/[0.04]'
+                  : 'border-white/15 bg-[#111113] hover:border-white/25'
+              }`}
+            >
+              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-[#18181B] text-zinc-300">
+                <Upload className="h-4 w-4" />
               </div>
-            ) : (
-              <div className="instrument-subpanel p-3.5 space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="instrument-label">{t.studio.selectedFile}</div>
-                    <div className="mt-0.5 break-all font-mono text-sm font-semibold text-[#F4F3EE]">
+              <p className="text-sm font-medium text-zinc-100">
+                {isDragging ? t.studio.dropzoneActive : t.studio.dropzoneTitle}
+              </p>
+              <p className="mt-1 text-xs text-zinc-400">{t.studio.dropzoneHint}</p>
+
+              <div className="mt-5">
+                <button
+                  type="button"
+                  onClick={(e) => void handleLoadSampleFile(e)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#18181B] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+                >
+                  <FileCode2 className="h-3.5 w-3.5 text-zinc-400" />
+                  <span>{t.studio.loadSampleBtn}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-white/[0.08] bg-[#111113] p-5">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="truncate text-sm font-medium text-zinc-100">
                       {selectedFile.name}
-                    </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-[#62615B]">
-                      {selectedFile.type || 'application/octet-stream'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClearFile}
-                    className="inline-flex items-center gap-1 border border-[#26262B] bg-[#111113] px-2.5 py-1 font-mono text-[11px] text-[#9E9C95] transition hover:border-[#EF4444] hover:text-[#EF4444]"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    <span>{t.studio.clearFile}</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-px bg-[#26262B] border border-[#26262B]">
-                  <div className="bg-[#0B0B0C] px-3 py-2">
-                    <div className="instrument-label">{t.studio.fileSize}</div>
-                    <div className="mt-0.5 font-mono text-sm font-bold text-[#4ADE80]">
-                      {formatBytes(selectedFile.size)}
-                      <span className="ml-2 text-[11px] font-normal text-[#62615B]">
-                        ({selectedFile.size.toLocaleString()} B)
-                      </span>
-                    </div>
-                  </div>
-                  <div className="bg-[#0B0B0C] px-3 py-2">
-                    <div className="flex items-center justify-between">
-                      <span className="instrument-label">{t.studio.chunkCountLabel}</span>
-                      <span className="font-mono text-[10px] text-[#62615B]">{t.studio.chunkFormula}</span>
-                    </div>
-                    <div className="mt-0.5 font-mono text-sm font-bold text-[#F4F3EE]">
-                      {chunkCount} <span className="text-[11px] font-normal text-[#9E9C95]">× 64 KiB</span>
-                    </div>
-                  </div>
-                </div>
-
-                {hexHead && (
-                  <div className="border border-[#26262B] bg-[#070708] px-2.5 py-1.5 font-mono text-[10px] text-[#9E9C95]">
-                    <span className="mr-2 text-[#62615B]">HEX[0..24]:</span>
-                    <span className="text-[#F4F3EE]">{hexHead}</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {fileError && (
-              <div className="mt-3 flex items-center gap-2 border border-[#EF4444]/40 bg-[#180C0D] px-3 py-2 font-mono text-xs text-[#EF4444]">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                <span>{fileError}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Routing & Hardware Reed-Solomon Faders */}
-          <div className="instrument-panel p-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="instrument-label">{t.studio.routingTitle}</span>
-              <span className="font-mono text-[11px] text-[#F4F3EE]">
-                RS({dataShards}, {parityShards}) → N={totalShards}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setRoutingMode('DirectQuic')}
-                className={`border p-3 text-left transition ${
-                  routingMode === 'DirectQuic'
-                    ? 'border-[#FF4F17] bg-[#181210]'
-                    : 'border-[#26262B] bg-[#0B0B0C] hover:border-[#3A3A44]'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-[#F4F3EE]">{t.studio.directQuic}</span>
-                  <Radio
-                    className={`h-3.5 w-3.5 ${
-                      routingMode === 'DirectQuic' ? 'text-[#FF4F17]' : 'text-[#62615B]'
-                    }`}
-                  />
-                </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-[#9E9C95]">{t.studio.directQuicDesc}</p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setRoutingMode('BlindRelaySwarm')}
-                className={`border p-3 text-left transition ${
-                  routingMode === 'BlindRelaySwarm'
-                    ? 'border-[#4ADE80] bg-[#0E1510]'
-                    : 'border-[#26262B] bg-[#0B0B0C] hover:border-[#3A3A44]'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-[#F4F3EE]">{t.studio.blindSwarm}</span>
-                  <Layers
-                    className={`h-3.5 w-3.5 ${
-                      routingMode === 'BlindRelaySwarm' ? 'text-[#4ADE80]' : 'text-[#62615B]'
-                    }`}
-                  />
-                </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-[#9E9C95]">{t.studio.blindSwarmDesc}</p>
-              </button>
-            </div>
-
-            <div className="instrument-subpanel p-3.5 space-y-3">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <div className="mb-2 flex justify-between font-mono text-[11px]">
-                    <span className="text-[#9E9C95]">{t.studio.dataShardsLabel}</span>
-                    <span className="font-bold text-[#F4F3EE]">{dataShards}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={2}
-                    max={12}
-                    value={dataShards}
-                    onChange={(e) => setDataShards(Number(e.target.value))}
-                    className="hardware-slider"
-                  />
-                </div>
-
-                <div>
-                  <div className="mb-2 flex justify-between font-mono text-[11px]">
-                    <span className="text-[#9E9C95]">{t.studio.parityShardsLabel}</span>
-                    <span className="font-bold text-[#4ADE80]">{parityShards}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={8}
-                    value={parityShards}
-                    onChange={(e) => setParityShards(Number(e.target.value))}
-                    className="hardware-slider"
-                  />
-                </div>
-              </div>
-
-              <div className="border-t border-[#26262B] pt-2.5 font-mono text-[11px] text-[#9E9C95]">
-                {routingMode === 'BlindRelaySwarm' ? faultToleranceText : t.studio.faultToleranceDirectNote}
-              </div>
-            </div>
-          </div>
-
-          {/* Escrow, Collateral & Fault Injection */}
-          <div className="instrument-panel p-4 space-y-4">
-            <span className="instrument-label block">{t.studio.escrowTitle}</span>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="block">
-                <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#9E9C95]">
-                  {t.studio.escrowAmount}
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  step={50}
-                  value={escrowAmount}
-                  onChange={(e) => setEscrowAmount(Math.max(0, Number(e.target.value)))}
-                  className="w-full border border-[#26262B] bg-[#0B0B0C] px-3 py-2 font-mono text-sm text-[#F4F3EE] focus:border-[#FF4F17] focus:outline-none"
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#9E9C95]">
-                  {t.studio.collateralAmount}
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  step={50}
-                  value={collateralAmount}
-                  onChange={(e) => setCollateralAmount(Math.max(0, Number(e.target.value)))}
-                  className="w-full border border-[#26262B] bg-[#0B0B0C] px-3 py-2 font-mono text-sm text-[#F4F3EE] focus:border-[#FF4F17] focus:outline-none"
-                />
-              </label>
-            </div>
-
-            <div className="instrument-subpanel p-3 space-y-3">
-              <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F59E0B]">
-                {t.studio.faultInjectionTitle}
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <div className="mb-2 flex items-center justify-between font-mono text-[11px]">
-                    <span className="text-[#9E9C95]">{t.studio.simulateCrashes}</span>
-                    <span className={simulateCrashes > parityShards ? 'font-bold text-[#EF4444]' : 'font-bold text-[#F59E0B]'}>
-                      {simulateCrashes} / 4
+                    </span>
+                    <span className="font-mono text-xs text-zinc-400 tabular-nums">
+                      {formatBytes(selectedFile.size)} · {chunkCount} × 64 KiB
                     </span>
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={4}
-                    step={1}
-                    disabled={routingMode !== 'BlindRelaySwarm'}
-                    value={simulateCrashes}
-                    onChange={(e) => setSimulateCrashes(Number(e.target.value))}
-                    className="hardware-slider"
-                  />
+                  {hexHead && (
+                    <div className="mt-1.5 truncate font-mono text-xs text-zinc-500">
+                      0x {hexHead}
+                    </div>
+                  )}
                 </div>
 
-                <label className="flex cursor-pointer items-start gap-2.5 border border-[#26262B] bg-[#0B0B0C] p-2.5">
-                  <input
-                    type="checkbox"
-                    checked={corruptChunkTest}
-                    onChange={(e) => setCorruptChunkTest(e.target.checked)}
-                    className="mt-0.5 h-3.5 w-3.5 accent-[#EF4444]"
-                  />
-                  <div>
-                    <div className="font-mono text-[11px] font-semibold text-[#EF4444]">
-                      {t.studio.corruptChunkTest}
-                    </div>
-                    <div className="text-[10px] leading-snug text-[#9E9C95]">{t.studio.corruptChunkDesc}</div>
-                  </div>
-                </label>
+                <button
+                  type="button"
+                  onClick={handleClearFile}
+                  className="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium text-zinc-400 transition hover:bg-white/[0.06] hover:text-rose-400"
+                >
+                  {t.studio.clearFile}
+                </button>
               </div>
             </div>
+          )}
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          {fileError && (
+            <div className="flex items-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/[0.06] px-4 py-3 text-xs text-rose-400">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{fileError}</span>
+            </div>
+          )}
+
+          {/* Routing & Settings Card */}
+          <div className="rounded-xl border border-white/[0.08] bg-[#111113] p-6 space-y-5">
+            <div className="space-y-3">
+              <label className="block text-xs font-medium text-zinc-400">
+                {t.studio.routingTitle}
+              </label>
+
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-900 p-1">
+                <button
+                  type="button"
+                  onClick={() => setRoutingMode('BlindRelaySwarm')}
+                  className={`rounded-md px-3 py-2 text-xs font-medium transition ${
+                    routingMode === 'BlindRelaySwarm'
+                      ? 'border border-white/[0.08] bg-[#18181B] text-zinc-100 shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {t.studio.blindSwarm}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRoutingMode('DirectQuic')}
+                  className={`rounded-md px-3 py-2 text-xs font-medium transition ${
+                    routingMode === 'DirectQuic'
+                      ? 'border border-white/[0.08] bg-[#18181B] text-zinc-100 shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {t.studio.directQuic}
+                </button>
+              </div>
+
+              <p className="text-xs text-zinc-400">
+                {routingMode === 'BlindRelaySwarm'
+                  ? t.studio.blindSwarmDesc
+                  : t.studio.directQuicDesc}
+              </p>
+            </div>
+
+            {/* Collapsible Advanced Settings */}
+            <div className="border-t border-white/[0.06] pt-4">
+              <button
+                type="button"
+                onClick={() => setShowAdvanced((v) => !v)}
+                className="flex w-full items-center justify-between py-1 text-left text-xs font-medium text-zinc-400 transition hover:text-zinc-200"
+              >
+                <span className="flex items-center gap-2">
+                  <span>{t.studio.advancedSettings}</span>
+                  <span className="font-mono text-xs text-zinc-500">
+                    RS({dataShards}, {parityShards})
+                  </span>
+                  {(simulateCrashes > 0 || corruptChunkTest) && (
+                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[11px] text-amber-400">
+                      Test
+                    </span>
+                  )}
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 text-zinc-500 transition-transform ${
+                    showAdvanced ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {showAdvanced && (
+                <div className="mt-4 space-y-5 border-t border-white/[0.06] pt-4">
+                  {/* Reed-Solomon Sliders */}
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <div className="mb-2 flex justify-between text-xs">
+                          <span className="text-zinc-400">{t.studio.dataShardsLabel}</span>
+                          <span className="font-mono font-medium text-zinc-100">{dataShards}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={2}
+                          max={12}
+                          value={dataShards}
+                          onChange={(e) => setDataShards(Number(e.target.value))}
+                          className="clean-slider"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="mb-2 flex justify-between text-xs">
+                          <span className="text-zinc-400">{t.studio.parityShardsLabel}</span>
+                          <span className="font-mono font-medium text-emerald-400">
+                            {parityShards}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={1}
+                          max={8}
+                          value={parityShards}
+                          onChange={(e) => setParityShards(Number(e.target.value))}
+                          className="clean-slider"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-xs text-zinc-500">
+                      {routingMode === 'BlindRelaySwarm'
+                        ? faultToleranceText
+                        : t.studio.faultToleranceDirectNote}
+                    </p>
+                  </div>
+
+                  {/* Escrow & Collateral */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className="block text-xs text-zinc-400">{t.studio.escrowAmount}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={50}
+                        value={escrowAmount}
+                        onChange={(e) => setEscrowAmount(Math.max(0, Number(e.target.value)))}
+                        className="w-full rounded-lg border border-white/[0.08] bg-[#18181B] px-3 py-2 font-mono text-sm text-zinc-100 focus:border-white/25 focus:outline-none"
+                      />
+                    </label>
+
+                    <label className="block space-y-1.5">
+                      <span className="block text-xs text-zinc-400">
+                        {t.studio.collateralAmount}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={50}
+                        value={collateralAmount}
+                        onChange={(e) => setCollateralAmount(Math.max(0, Number(e.target.value)))}
+                        className="w-full rounded-lg border border-white/[0.08] bg-[#18181B] px-3 py-2 font-mono text-sm text-zinc-100 focus:border-white/25 focus:outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Chaos Fault Injection */}
+                  <div className="space-y-3 border-t border-white/[0.06] pt-4">
+                    <div>
+                      <div className="mb-2 flex items-center justify-between text-xs">
+                        <span className="text-zinc-400">{t.studio.simulateCrashes}</span>
+                        <span
+                          className={`font-mono font-medium ${
+                            simulateCrashes > parityShards ? 'text-rose-400' : 'text-amber-400'
+                          }`}
+                        >
+                          {simulateCrashes} / 4
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={4}
+                        step={1}
+                        disabled={routingMode !== 'BlindRelaySwarm'}
+                        value={simulateCrashes}
+                        onChange={(e) => setSimulateCrashes(Number(e.target.value))}
+                        className="clean-slider"
+                      />
+                    </div>
+
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-white/[0.06] bg-[#18181B] p-3">
+                      <input
+                        type="checkbox"
+                        checked={corruptChunkTest}
+                        onChange={(e) => setCorruptChunkTest(e.target.checked)}
+                        className="mt-0.5 h-3.5 w-3.5 rounded accent-rose-500"
+                      />
+                      <div>
+                        <div className="text-xs font-medium text-zinc-200">
+                          {t.studio.corruptChunkTest}
+                        </div>
+                        <div className="mt-0.5 text-xs text-zinc-400">
+                          {t.studio.corruptChunkDesc}
+                        </div>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Primary CTA */}
+            <div className="space-y-3 pt-1">
               <button
                 type="submit"
                 disabled={!selectedFile || isSubmitting}
-                className="inline-flex flex-1 items-center justify-center gap-2 bg-[#FF4F17] px-5 py-3 font-mono text-xs font-bold uppercase tracking-wider text-[#0B0B0C] transition hover:bg-[#FF6333] disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#FAFAFA] px-4 py-2.5 text-sm font-medium text-[#09090B] transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                {isSubmitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
                 <span>{isSubmitting ? t.studio.startingTransfer : t.studio.startTransferBtn}</span>
               </button>
 
               {systemState.zkp_certificate && (
-                <>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <button
                     type="button"
                     onClick={handleDownloadZkp}
-                    className="inline-flex items-center gap-1.5 border border-[#4ADE80]/50 bg-[#0D1410] px-3.5 py-3 font-mono text-[11px] font-semibold text-[#4ADE80] transition hover:bg-[#132018]"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/[0.08] bg-[#18181B] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.06]"
                   >
-                    <Download className="h-3.5 w-3.5" />
+                    <Download className="h-3.5 w-3.5 text-emerald-400" />
                     <span>{t.studio.downloadZkpBtn}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenZkpInAuditor(systemState.zkp_certificate!)}
-                    className="inline-flex items-center gap-1.5 border border-[#34343C] bg-[#17171A] px-3.5 py-3 font-mono text-[11px] font-semibold text-[#F4F3EE] transition hover:border-[#FF4F17]"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/[0.08] bg-[#18181B] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.06]"
                   >
-                    <FileSearch className="h-3.5 w-3.5" />
+                    <FileSearch className="h-3.5 w-3.5 text-zinc-400" />
                     <span>{t.studio.inspectZkpBtn}</span>
                   </button>
-                </>
+                </div>
               )}
             </div>
           </div>
         </form>
 
-        {/* Right Column: 8-Step Atomic Delivery Pipeline */}
-        <div className="instrument-panel flex flex-col p-4 xl:col-span-6">
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-[#26262B] pb-3">
+        {/* Right Column: Calm 8-Step Vertical Stepper */}
+        <div className="rounded-xl border border-white/[0.08] bg-[#111113] p-6 lg:col-span-6">
+          <div className="mb-6 flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-4">
             <div>
-              <div className="instrument-label text-[#F4F3EE]">{t.studio.timelineTitle}</div>
-              <p className="mt-0.5 text-[11px] text-[#9E9C95]">{t.studio.timelineSubtitle}</p>
+              <h2 className="text-sm font-semibold text-zinc-100">{t.studio.timelineTitle}</h2>
+              <p className="mt-0.5 text-xs text-zinc-400">{t.studio.timelineSubtitle}</p>
             </div>
             {systemState.session?.c_transfer && (
               <HashBadge
@@ -477,7 +499,7 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
             )}
           </div>
 
-          <div className="divide-y divide-[#232328] border border-[#232328] bg-[#0B0B0C]">
+          <div>
             {systemState.timeline.map((stepItem, idx) => {
               const stepMeta = t.studio.steps[idx] ?? {
                 title: `Step ${stepItem.step}`,
@@ -488,93 +510,79 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
               const isDone = stepItem.status === 'completed';
               const isActive = stepItem.status === 'in_progress';
               const isFailed = stepItem.status === 'failed';
+              const isLast = idx === systemState.timeline.length - 1;
 
               return (
-                <div
-                  key={stepItem.step}
-                  className={`relative px-3.5 py-3 transition ${
-                    isDone
-                      ? 'bg-[#0D110E]'
-                      : isActive
-                        ? 'bg-[#171210]'
-                        : isFailed
-                          ? 'bg-[#160C0D]'
-                          : 'bg-[#0B0B0C]'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <div
-                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center border font-mono text-[10px] font-bold ${
-                          isDone
-                            ? 'border-[#4ADE80]/50 bg-[#0D1410] text-[#4ADE80]'
-                            : isActive
-                              ? 'border-[#FF4F17] bg-[#1D120E] text-[#FF4F17]'
-                              : isFailed
-                                ? 'border-[#EF4444] bg-[#1B0D0F] text-[#EF4444]'
-                                : 'border-[#26262B] bg-[#111113] text-[#62615B]'
-                        }`}
-                      >
-                        {isDone ? (
-                          <Check className="h-3 w-3" />
-                        ) : isActive ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : isFailed ? (
-                          <X className="h-3 w-3" />
-                        ) : (
-                          String(stepItem.step).padStart(2, '0')
-                        )}
-                      </div>
+                <div key={stepItem.step} className="relative flex gap-4 pb-6 last:pb-0">
+                  {!isLast && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-[13px] top-7 bottom-0 w-px ${
+                        isDone ? 'bg-emerald-500/30' : 'bg-white/[0.08]'
+                      }`}
+                    />
+                  )}
 
-                      <div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-display text-xs font-semibold text-[#F4F3EE]">
-                            {stepMeta.title}
-                          </span>
-                          <TooltipInfo text={stepMeta.tooltip} />
-                        </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-[#9E9C95]">{stepMeta.subtitle}</div>
-                        {stepItem.detail && (
-                          <p className="mt-1 text-[11px] text-[#F4F3EE]/85">{stepItem.detail}</p>
-                        )}
-                        {stepItem.artifact_value && (
-                          <div className="mt-1.5">
-                            <HashBadge
-                              label={stepItem.artifact_label ?? 'Digest'}
-                              value={stepItem.artifact_value}
-                              accent={isFailed ? 'rose' : 'slate'}
-                              copyLabel={t.copyHash}
-                              copiedLabel={t.copied}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                  {/* Step Indicator Circle */}
+                  <div
+                    className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-medium ${
+                      isDone
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                        : isActive
+                          ? 'border-zinc-400 bg-white/[0.06] text-zinc-100'
+                          : isFailed
+                            ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
+                            : 'border-white/[0.08] bg-[#18181B] font-mono text-zinc-500'
+                    }`}
+                  >
+                    {isDone ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : isActive ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : isFailed ? (
+                      <X className="h-3.5 w-3.5" />
+                    ) : (
+                      stepItem.step
+                    )}
+                  </div>
 
-                    <div className="flex shrink-0 flex-col items-end gap-1 font-mono">
+                  {/* Step Content */}
+                  <div className="min-w-0 flex-1 pt-0.5">
+                    <div className="flex items-baseline justify-between gap-3">
                       <span
-                        className={`border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                          isDone
-                            ? 'border-[#4ADE80]/30 text-[#4ADE80]'
-                            : isActive
-                              ? 'border-[#FF4F17]/50 text-[#FF4F17]'
-                              : isFailed
-                                ? 'border-[#EF4444]/50 text-[#EF4444]'
-                                : 'border-[#26262B] text-[#62615B]'
+                        className={`text-sm font-medium ${
+                          isFailed
+                            ? 'text-rose-400'
+                            : isDone || isActive
+                              ? 'text-zinc-100'
+                              : 'text-zinc-300'
                         }`}
                       >
-                        {isDone
-                          ? t.common.completed
-                          : isActive
-                            ? t.common.inProgress
-                            : isFailed
-                              ? t.common.failed
-                              : t.common.pending}
+                        {stepMeta.title}
                       </span>
+
                       {typeof stepItem.duration_ms === 'number' && (
-                        <span className="text-[10px] text-[#62615B]">{stepItem.duration_ms} ms</span>
+                        <span className="shrink-0 font-mono text-xs tabular-nums text-zinc-500">
+                          {stepItem.duration_ms} ms
+                        </span>
                       )}
                     </div>
+
+                    <p className="mt-0.5 text-xs leading-relaxed text-zinc-400">
+                      {stepItem.detail || stepMeta.subtitle}
+                    </p>
+
+                    {stepItem.artifact_value && (
+                      <div className="mt-2">
+                        <HashBadge
+                          label={stepItem.artifact_label ?? 'Digest'}
+                          value={stepItem.artifact_value}
+                          accent={isFailed ? 'rose' : 'slate'}
+                          copyLabel={t.copyHash}
+                          copiedLabel={t.copied}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               );

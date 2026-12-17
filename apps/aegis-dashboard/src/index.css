@@ -5,10 +5,13 @@
 @layer base {
   html,
   body {
-    background-color: #0b0b0c;
-    color: #f4f3ee;
-    font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    background-color: #09090b;
+    color: #f4f4f5;
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   .font-mono {
@@ -16,102 +19,64 @@
   }
 }
 
-/* Precision engineering grid backdrop */
-.hairline-grid {
-  background-color: #0b0b0c;
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 32px 32px;
-}
-
-/* Machined instrument chassis panel */
-.instrument-panel {
-  background-color: #111113;
-  border: 1px solid #26262b;
-  border-radius: 3px;
-}
-
-.instrument-subpanel {
-  background-color: #0d0d0f;
-  border: 1px solid #232328;
-  border-radius: 2px;
-}
-
-.instrument-label {
-  @apply font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9E9C95];
-}
-
-/* Hardware fader range input (Braun / TE style) */
-.hardware-slider {
+/* Refined minimalist range slider */
+.clean-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 6px;
-  background: #1e1e22;
-  border: 1px solid #2e2e35;
-  border-radius: 1px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 9999px;
   outline: none;
 }
 
-.hardware-slider::-webkit-slider-thumb {
+.clean-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 14px;
-  height: 20px;
-  border-radius: 2px;
-  background: #f4f3ee;
-  border: 1px solid #0b0b0c;
-  box-shadow: inset 0 -2px 0 #ff4f17;
+  height: 14px;
+  border-radius: 9999px;
+  background: #fafafa;
+  border: 2px solid #09090b;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2);
   cursor: pointer;
   transition: transform 120ms ease, background-color 120ms ease;
 }
 
-.hardware-slider::-webkit-slider-thumb:hover {
+.clean-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
   background: #ffffff;
-  transform: scaleY(1.06);
 }
 
-.hardware-slider:disabled {
+.clean-slider:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }
 
-.hardware-slider::-moz-range-thumb {
+.clean-slider::-moz-range-thumb {
   width: 14px;
-  height: 20px;
-  border-radius: 2px;
-  background: #f4f3ee;
-  border: 1px solid #0b0b0c;
+  height: 14px;
+  border-radius: 9999px;
+  background: #fafafa;
+  border: 2px solid #09090b;
   cursor: pointer;
 }
 
-/* Subtle telemetry CRT scanline overlay (purely structural, low opacity) */
-.telemetry-scanlines {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 3px,
-    rgba(0, 0, 0, 0.22) 3px,
-    rgba(0, 0, 0, 0.22) 4px
-  );
-}
-
-/* Minimal industrial scrollbar */
+/* Subtle dark scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b0b0c;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #26262b;
-  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a3a44;
+  background: rgba(255, 255, 255, 0.22);
 }

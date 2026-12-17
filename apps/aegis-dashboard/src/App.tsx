@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, RefreshCw, Wifi, WifiOff, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeftRight,
+  BookOpen,
+  Menu,
+  Network,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import {
   aegisApi,
   ApiError,
@@ -7,15 +16,13 @@ import {
   buildWsUrl,
   createDefaultTimeline,
 } from './api/client';
-import { HashBadge } from './components/HashBadge';
 import { Tab1TransferStudio } from './components/Tab1TransferStudio';
 import { Tab2SwarmTopology } from './components/Tab2SwarmTopology';
 import { Tab3LedgerFairSwap } from './components/Tab3LedgerFairSwap';
 import { Tab4ZkAuditor } from './components/Tab4ZkAuditor';
-import {
-  TransitCanvasSim,
-  type QuickScenarioKind,
-  type SimTelemetryEvent,
+import type {
+  QuickScenarioKind,
+  SimTelemetryEvent,
 } from './components/TransitCanvasSim';
 import { translations } from './i18n/translations';
 import type {
@@ -60,9 +67,38 @@ function buildSyntheticPayloadBase64(byteLen: number): string {
   return window.btoa(binary);
 }
 
+const BrandMark: React.FC = () => (
+  <svg
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden="true"
+    className="shrink-0"
+  >
+    <rect
+      x="1.5"
+      y="1.5"
+      width="21"
+      height="21"
+      rx="6"
+      stroke="rgba(255,255,255,0.16)"
+      strokeWidth="1.2"
+    />
+    <path
+      d="M12 5.5L17.5 12L12 18.5L6.5 12L12 5.5Z"
+      stroke="#FAFAFA"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+    />
+    <circle cx="12" cy="12" r="2" fill="#10B981" />
+  </svg>
+);
+
 export const App: React.FC = () => {
   const [lang, setLang] = useState<Language>('tr');
   const [activeTab, setActiveTab] = useState<TabId>('studio');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [systemState, setSystemState] = useState<AegisSystemState>(INITIAL_STATE);
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
 
@@ -81,7 +117,7 @@ export const App: React.FC = () => {
       id: 'boot-1',
       ts: formatClockNow(),
       level: 'info',
-      message: 'AEGIS // INSTRUMENT READY — ED25519 + X25519 + NIST ML-KEM-768 + BN254 GROTH16',
+      message: 'AegisTransit ready — ML-KEM-768, FairSwap & Groth16 BN254',
     },
   ]);
 
@@ -110,7 +146,7 @@ export const App: React.FC = () => {
       setApiError(null);
       pushEvent(
         'info',
-        `TELEMETRY SYNC // BLK #${next.ledger_height ?? 0} • RELAYS ${next.relays.length} • NODE ${truncateHash(next.node_id ?? '', 6, 4)}`
+        `Status synced · Block #${next.ledger_height ?? 0} · ${next.relays.length} relays`
       );
     } catch (err) {
       setSystemState((prev) => ({ ...prev, backend_online: false }));
@@ -144,7 +180,7 @@ export const App: React.FC = () => {
           setWsStatus('connected');
           reconnectDelayRef.current = 1500;
           setSystemState((prev) => ({ ...prev, backend_online: true }));
-          pushEvent('ok', 'WS // /api/ws STREAM SYNCHRONIZED');
+          pushEvent('ok', 'WebSocket telemetry stream connected (/api/ws)');
         };
 
         ws.onmessage = (msgEvent) => {
@@ -192,7 +228,7 @@ export const App: React.FC = () => {
     setApiError(null);
     pushEvent(
       'info',
-      `TX DISPATCH // ${req.filename} (${req.file_size} B) • MODE=${req.routing_mode} • RS(${req.data_shards},${req.parity_shards})`
+      `Starting transfer: ${req.filename} (${req.file_size} B, ${req.routing_mode})`
     );
     try {
       const next = await aegisApi.startTransfer(req, systemState);
@@ -200,18 +236,18 @@ export const App: React.FC = () => {
       if (next.session?.completed) {
         pushEvent(
           'ok',
-          `SETTLED // SESSION ${truncateHash(next.session.session_id, 6, 4)} • ${next.chunks.length} CHUNKS • GROTH16 ZKP ISSUED`
+          `Transfer settled · Session ${truncateHash(next.session.session_id, 6, 4)} · ${next.chunks.length} chunks`
         );
       } else if (next.last_fraud_proof) {
         pushEvent(
           'slash',
-          `FRAUD SLASHED // CHUNK #${next.last_fraud_proof.corrupted_chunk_idx} • -${next.last_fraud_proof.slashed_collateral} COLLATERAL`
+          `Fraud slashed on chunk #${next.last_fraud_proof.corrupted_chunk_idx} (-${next.last_fraud_proof.slashed_collateral})`
         );
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Transfer start request failed';
       setApiError(msg);
-      pushEvent('slash', `TX ERROR // ${msg}`);
+      pushEvent('slash', `Transfer error: ${msg}`);
     } finally {
       setIsSubmittingTransfer(false);
     }
@@ -219,9 +255,9 @@ export const App: React.FC = () => {
 
   const handleQuickScenario = async (kind: QuickScenarioKind) => {
     setActiveScenario(kind);
-    const payloadSize = 256 * 1024 + 4096; // 5 x 64 KiB FairSwap chunks
+    const payloadSize = 256 * 1024 + 4096;
     const req: StartTransferRequest = {
-      filename: kind === 'crash4' ? 'telemetry-rs64-crash4.bin' : 'quantum-stream-260kb.bin',
+      filename: kind === 'crash4' ? 'telemetry-rs64-crash4.bin' : 'sample-payload-260kb.bin',
       mime_type: 'application/octet-stream',
       file_size: payloadSize,
       data_base64: buildSyntheticPayloadBase64(payloadSize),
@@ -236,7 +272,7 @@ export const App: React.FC = () => {
     try {
       await handleStartTransfer(req);
       if (kind === 'crash4') {
-        pushEvent('warn', 'CHAOS // 4/10 BLIND RELAYS CRASHED -> 6/10 SURVIVED -> 100% RS(6,4) RECONSTRUCTED');
+        pushEvent('warn', '4/10 relays simulated offline — reconstructed via RS(6, 4)');
       }
     } finally {
       setActiveScenario(null);
@@ -256,7 +292,7 @@ export const App: React.FC = () => {
       setSystemState((prev) => ({ ...prev, relays: nextRelays }));
       pushEvent(
         nextOnline ? 'ok' : 'warn',
-        `RELAY ${relay.label ?? `R-${relay.index + 1}`} // ${nextOnline ? 'BOOTED ONLINE' : 'CRASHED OFFLINE'}`
+        `Relay R${relay.index + 1} switched ${nextOnline ? 'online' : 'offline'}`
       );
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Failed to toggle relay state');
@@ -279,7 +315,7 @@ export const App: React.FC = () => {
         relays: res.relays.length > 0 ? res.relays : prev.relays,
         session: prev.session ? { ...prev.session, purge_executed: true } : prev.session,
       }));
-      pushEvent('purge', 'PURGE_TOKEN // ALL ONLINE RELAY BUFFERS & SHARDS OVERWRITTEN WITH 0x00 & UNLINKED');
+      pushEvent('purge', 'PurgeToken executed — relay shard memory zeroized');
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Failed to purge relays');
     } finally {
@@ -305,7 +341,7 @@ export const App: React.FC = () => {
       }));
       pushEvent(
         'slash',
-        `FAİRSWAP SLASH // CHUNK #${result.corrupted_chunk_idx} • O(log N) PROOF (${result.merkle_proof_enc.siblings.length} SIBLINGS) -> -${result.slashed_collateral} SLASHED`
+        `FairSwap slash verified on chunk #${result.corrupted_chunk_idx} (-${result.slashed_collateral})`
       );
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Fraud proof simulation failed');
@@ -323,7 +359,7 @@ export const App: React.FC = () => {
       setAuditResult(result);
       pushEvent(
         result.valid ? 'ok' : 'slash',
-        `ZK AUDIT // GROTH16=${String(result.groth16_snark_valid).toUpperCase()} • PRE_RECEIPT=${String(result.pre_receipt_sig_valid).toUpperCase()} • LEDGER=${String(result.c_transfer_ledger_match).toUpperCase()}`
+        `ZK verification ${result.valid ? 'passed' : 'failed'} (Groth16=${String(result.groth16_snark_valid)})`
       );
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'ZK audit verification failed');
@@ -337,244 +373,305 @@ export const App: React.FC = () => {
     setActiveTab('auditor');
   };
 
+  const selectTab = (tabId: TabId) => {
+    setActiveTab(tabId);
+    setMobileMenuOpen(false);
+  };
+
   const simBusy =
     isSubmittingTransfer || isMutatingRelays || isSimulatingFraud || activeScenario !== null;
 
-  const navTabs: Array<{ id: TabId; code: string; label: string }> = [
-    { id: 'studio', code: '01', label: t.tabs.studio },
-    { id: 'swarm', code: '02', label: t.tabs.swarm },
-    { id: 'ledger', code: '03', label: t.tabs.ledger },
-    { id: 'auditor', code: '04', label: t.tabs.auditor },
+  const navItems: Array<{
+    id: TabId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'studio', label: t.tabs.studio, icon: ArrowLeftRight },
+    { id: 'swarm', label: t.tabs.swarm, icon: Network },
+    { id: 'ledger', label: t.tabs.ledger, icon: BookOpen },
+    { id: 'auditor', label: t.tabs.auditor, icon: ShieldCheck },
   ];
 
-  return (
-    <div className="hairline-grid min-h-screen flex flex-col">
-      {/* Precision Top Instrument Bar */}
-      <header className="sticky top-0 z-40 border-b border-[#26262B] bg-[#0B0B0C]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          {/* Geometric Reticle Brand */}
-          <div className="flex items-center gap-3">
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-              <rect x="1" y="1" width="26" height="26" stroke="#34343C" strokeWidth="1" />
-              <path d="M14 4 L23 14 L14 24 L5 14 Z" stroke="#F4F3EE" strokeWidth="1.2" />
-              <circle cx="14" cy="14" r="2.5" fill="#FF4F17" />
-            </svg>
-            <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="font-display text-base font-bold tracking-[0.06em] text-[#F4F3EE] uppercase">
-                  AEGIS // TRANSIT
-                </h1>
-                <span className="hidden border border-[#26262B] bg-[#111113] px-2 py-0.5 font-mono text-[10px] text-[#9E9C95] sm:inline-block">
-                  ML-KEM-768 • BN254 • BFT-DAG
-                </span>
-              </div>
-              <p className="font-mono text-[10px] text-[#62615B]">{t.appTagline}</p>
-            </div>
-          </div>
+  const wsTitle =
+    wsStatus === 'connected'
+      ? t.wsConnected
+      : wsStatus === 'connecting'
+        ? t.wsConnecting
+        : t.wsOffline;
 
-          {/* Right Telemetry & Language Controls */}
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-            <div className="inline-flex items-center gap-2 border border-[#26262B] bg-[#111113] px-2.5 py-1">
-              <span
-                className={`h-2 w-2 ${
-                  systemState.backend_online ? 'bg-[#4ADE80]' : 'bg-[#EF4444]'
-                }`}
-              />
-              <span className={systemState.backend_online ? 'text-[#4ADE80]' : 'text-[#EF4444]'}>
-                {systemState.backend_online ? t.backendOnline : t.backendOffline}
-              </span>
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 border border-[#26262B] bg-[#111113] px-2.5 py-1 text-[#9E9C95]">
-              {wsStatus === 'connected' ? (
-                <Wifi className="h-3 w-3 text-[#4ADE80]" />
-              ) : (
-                <WifiOff className="h-3 w-3 text-[#62615B]" />
-              )}
-              <span>
-                {wsStatus === 'connected'
-                  ? t.wsConnected
-                  : wsStatus === 'connecting'
-                    ? t.wsConnecting
-                    : t.wsOffline}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void fetchStatus()}
-              disabled={isRefreshing}
-              className="inline-flex items-center gap-1.5 border border-[#26262B] bg-[#111113] px-2.5 py-1 text-[#F4F3EE] transition hover:border-[#FF4F17] disabled:opacity-45"
-              title={t.refreshStatus}
-            >
-              <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin text-[#FF4F17]' : ''}`} />
-              <span className="hidden md:inline">{t.refreshStatus}</span>
-            </button>
-
-            <div className="inline-flex border border-[#26262B] bg-[#111113]">
-              <button
-                type="button"
-                onClick={() => setLang('tr')}
-                className={`px-2.5 py-1 font-bold transition ${
-                  lang === 'tr' ? 'bg-[#FF4F17] text-[#0B0B0C]' : 'text-[#9E9C95] hover:text-[#F4F3EE]'
-                }`}
-              >
-                TR
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang('en')}
-                className={`px-2.5 py-1 font-bold transition ${
-                  lang === 'en' ? 'bg-[#FF4F17] text-[#0B0B0C]' : 'text-[#9E9C95] hover:text-[#F4F3EE]'
-                }`}
-              >
-                EN
-              </button>
-            </div>
-          </div>
+  const renderStatusFooter = () => (
+    <div className="space-y-3 border-t border-white/[0.06] pt-4">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              systemState.backend_online ? 'bg-emerald-400' : 'bg-rose-400'
+            }`}
+          />
+          <span className="truncate font-medium text-zinc-200">
+            {systemState.backend_online ? t.backendOnline : t.backendOffline}
+          </span>
         </div>
 
-        {/* Numbered Instrument Tab Rail */}
-        <div className="border-t border-[#232328] bg-[#0B0B0C]">
-          <nav
-            className="mx-auto flex max-w-[1440px] gap-0 overflow-x-auto px-4 sm:px-6"
-            aria-label="Dashboard Tabs"
+        <div className="flex items-center gap-1.5" title={wsTitle}>
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              wsStatus === 'connected'
+                ? 'bg-emerald-400'
+                : wsStatus === 'connecting'
+                  ? 'bg-amber-400'
+                  : 'bg-zinc-600'
+            }`}
+          />
+          <span className="text-[11px] text-zinc-500">WS</span>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2">
+        <div className="inline-flex rounded-lg bg-zinc-900 p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setLang('tr')}
+            className={`rounded-md px-2.5 py-1 font-medium transition ${
+              lang === 'tr' ? 'bg-[#18181B] text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+            }`}
           >
-            {navTabs.map((tab) => {
-              const active = activeTab === tab.id;
+            TR
+          </button>
+          <button
+            type="button"
+            onClick={() => setLang('en')}
+            className={`rounded-md px-2.5 py-1 font-medium transition ${
+              lang === 'en' ? 'bg-[#18181B] text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+            }`}
+          >
+            EN
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void fetchStatus()}
+          disabled={isRefreshing}
+          title={t.refreshStatus}
+          aria-label={t.refreshStatus}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#111113] px-2.5 py-1.5 text-xs text-zinc-400 transition hover:text-zinc-100 disabled:opacity-40"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+          <span>{t.refreshStatus}</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex flex-col lg:flex-row">
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-white/[0.08] lg:bg-[#09090B] lg:sticky lg:top-0 lg:h-screen lg:px-4 lg:py-6">
+        <div className="space-y-8">
+          {/* Brand */}
+          <div className="flex items-center gap-3 px-2">
+            <BrandMark />
+            <div className="min-w-0">
+              <div className="text-sm font-semibold tracking-tight text-zinc-100">
+                {t.appName}
+              </div>
+              <div className="text-[11px] text-zinc-500">{t.appTagline}</div>
+            </div>
+          </div>
+
+          {/* Navigation */}
+          <nav className="space-y-1" aria-label="Main navigation">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
               return (
                 <button
-                  key={tab.id}
+                  key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 font-mono text-xs transition ${
-                    active
-                      ? 'border-[#FF4F17] bg-[#111113] font-bold text-[#F4F3EE]'
-                      : 'border-transparent text-[#9E9C95] hover:border-[#34343C] hover:text-[#F4F3EE]'
+                  onClick={() => selectTab(item.id)}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
+                    isActive
+                      ? 'bg-white/[0.07] text-zinc-100'
+                      : 'text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
                   }`}
                 >
-                  <span className={active ? 'text-[#FF4F17]' : 'text-[#62615B]'}>{tab.code}</span>
-                  <span>{tab.label}</span>
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      isActive ? 'text-zinc-100' : 'text-zinc-500'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
                 </button>
               );
             })}
           </nav>
         </div>
-      </header>
 
-      {/* Main Content */}
-      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-5 sm:px-6">
-        {/* Error Banner */}
-        {apiError && (
-          <div className="flex items-start justify-between gap-3 border border-[#EF4444]/50 bg-[#180C0D] px-4 py-3 text-xs text-[#F4F3EE]">
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
-              <div>
-                <div className="font-mono font-bold text-[#EF4444]">{t.backendErrorTitle}</div>
-                <div className="mt-0.5 font-mono text-[#F4F3EE]">{apiError}</div>
-                <div className="mt-1 text-[#9E9C95]">{t.backendHint}</div>
-              </div>
-            </div>
+        {renderStatusFooter()}
+      </aside>
+
+      {/* Mobile Collapsible Top Bar */}
+      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#09090B]/95 backdrop-blur lg:hidden">
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BrandMark />
+            <span className="text-sm font-semibold tracking-tight text-zinc-100">
+              {t.appName}
+            </span>
+            <span
+              className={`h-2 w-2 rounded-full ${
+                systemState.backend_online ? 'bg-emerald-400' : 'bg-rose-400'
+              }`}
+              title={systemState.backend_online ? t.backendOnline : t.backendOffline}
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setApiError(null)}
-              className="p-1 text-[#9E9C95] hover:text-[#F4F3EE]"
-              aria-label="Dismiss error"
+              onClick={() => void fetchStatus()}
+              disabled={isRefreshing}
+              aria-label={t.refreshStatus}
+              className="rounded-lg border border-white/[0.08] bg-[#111113] p-2 text-zinc-400 hover:text-zinc-100 disabled:opacity-40"
             >
-              <X className="h-4 w-4" />
+              <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="Toggle navigation"
+              className="rounded-lg border border-white/[0.08] bg-[#111113] p-2 text-zinc-200"
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
           </div>
-        )}
+        </div>
 
-        {/* Persistent Live 60 FPS Simulation Stage on Operational Tabs */}
-        {activeTab !== 'auditor' && (
-          <TransitCanvasSim
-            t={t}
-            systemState={systemState}
-            isBusy={simBusy}
-            activeScenario={activeScenario}
-            events={simEvents}
-            onQuickScenario={handleQuickScenario}
-            onSimulateFraud={handleSimulateFraud}
-            onPurgeRelays={handlePurgeRelays}
-            onToggleRelay={handleToggleRelay}
-          />
-        )}
+        {mobileMenuOpen && (
+          <div className="border-t border-white/[0.06] bg-[#09090B] px-4 py-4 space-y-4">
+            <nav className="space-y-1">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => selectTab(item.id)}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
+                      isActive
+                        ? 'bg-white/[0.07] text-zinc-100'
+                        : 'text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
 
-        {/* Active Session Compact Telemetry Bar */}
-        {systemState.session && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border border-[#26262B] bg-[#111113] px-4 py-2">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-mono text-[11px] font-bold uppercase text-[#4ADE80]">
-                {systemState.session.routing_mode}
-              </span>
-              <HashBadge
-                label={t.common.sessionId}
-                value={systemState.session.session_id}
-                accent="slate"
-                copyLabel={t.copyHash}
-                copiedLabel={t.copied}
-              />
-              {systemState.session.c_transfer && (
-                <HashBadge
-                  label="C_transfer"
-                  value={systemState.session.c_transfer}
-                  accent="emerald"
-                  copyLabel={t.copyHash}
-                  copiedLabel={t.copied}
-                />
-              )}
-            </div>
-            {systemState.settlement && (
-              <span className="border border-[#34343C] bg-[#0B0B0C] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#F4F3EE]">
-                {t.ledger.settlementLabels[systemState.settlement.status]}
-              </span>
-            )}
+            {renderStatusFooter()}
           </div>
         )}
+      </header>
 
-        {/* Tab Views */}
-        {activeTab === 'studio' && (
-          <Tab1TransferStudio
-            t={t}
-            systemState={systemState}
-            isSubmitting={isSubmittingTransfer}
-            onStartTransfer={handleStartTransfer}
-            onOpenZkpInAuditor={handleOpenZkpInAuditor}
-          />
-        )}
+      {/* Main Scrollable Canvas */}
+      <main className="flex-1 min-w-0">
+        <div className="mx-auto max-w-5xl space-y-6 px-6 py-8">
+          {/* Error Banner */}
+          {apiError && (
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-500/25 bg-rose-500/[0.06] px-4 py-3 text-xs">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                <div>
+                  <div className="font-medium text-rose-400">{t.backendErrorTitle}</div>
+                  <div className="mt-0.5 font-mono text-zinc-200">{apiError}</div>
+                  <div className="mt-1 text-zinc-400">{t.backendHint}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApiError(null)}
+                className="rounded p-1 text-zinc-400 hover:text-zinc-100"
+                aria-label="Dismiss error"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
 
-        {activeTab === 'swarm' && (
-          <Tab2SwarmTopology
-            t={t}
-            systemState={systemState}
-            onToggleRelay={handleToggleRelay}
-            onPurgeRelays={handlePurgeRelays}
-            isMutatingRelays={isMutatingRelays}
-          />
-        )}
+          {/* Crisp Single-Line Active Session Strip on Operational Tabs */}
+          {activeTab !== 'auditor' && systemState.session && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-[#111113] px-4 py-2.5 text-xs">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                <span className="font-medium text-zinc-200">
+                  {systemState.session.routing_mode === 'DirectQuic'
+                    ? t.studio.directQuic
+                    : t.studio.blindSwarm}
+                </span>
+                <span className="font-mono text-zinc-500">
+                  {truncateHash(systemState.session.session_id, 8, 6)}
+                </span>
+              </div>
 
-        {activeTab === 'ledger' && (
-          <Tab3LedgerFairSwap
-            t={t}
-            lang={lang}
-            systemState={systemState}
-            isSimulatingFraud={isSimulatingFraud}
-            onSimulateFraud={handleSimulateFraud}
-          />
-        )}
+              {systemState.settlement && (
+                <span className="rounded-md bg-[#18181B] px-2.5 py-0.5 font-medium text-zinc-300">
+                  {t.ledger.settlementLabels[systemState.settlement.status]}
+                </span>
+              )}
+            </div>
+          )}
 
-        {activeTab === 'auditor' && (
-          <Tab4ZkAuditor
-            t={t}
-            lang={lang}
-            recentCertificate={systemState.zkp_certificate ?? null}
-            preloadedCertificate={preloadedZkp}
-            auditResult={auditResult}
-            isVerifying={isVerifyingAudit}
-            onVerifyAudit={handleVerifyAudit}
-          />
-        )}
+          {/* Tab Views */}
+          {activeTab === 'studio' && (
+            <Tab1TransferStudio
+              t={t}
+              systemState={systemState}
+              isSubmitting={isSubmittingTransfer}
+              onStartTransfer={handleStartTransfer}
+              onOpenZkpInAuditor={handleOpenZkpInAuditor}
+            />
+          )}
+
+          {activeTab === 'swarm' && (
+            <Tab2SwarmTopology
+              t={t}
+              systemState={systemState}
+              events={simEvents}
+              isSimBusy={simBusy}
+              activeScenario={activeScenario}
+              isMutatingRelays={isMutatingRelays}
+              onQuickScenario={handleQuickScenario}
+              onToggleRelay={handleToggleRelay}
+              onPurgeRelays={handlePurgeRelays}
+            />
+          )}
+
+          {activeTab === 'ledger' && (
+            <Tab3LedgerFairSwap
+              t={t}
+              lang={lang}
+              systemState={systemState}
+              isSimulatingFraud={isSimulatingFraud}
+              onSimulateFraud={handleSimulateFraud}
+            />
+          )}
+
+          {activeTab === 'auditor' && (
+            <Tab4ZkAuditor
+              t={t}
+              lang={lang}
+              recentCertificate={systemState.zkp_certificate ?? null}
+              preloadedCertificate={preloadedZkp}
+              auditResult={auditResult}
+              isVerifying={isVerifyingAudit}
+              onVerifyAudit={handleVerifyAudit}
+            />
+          )}
+        </div>
       </main>
     </div>
   );

@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aegis-crypto",
  "aegis-erasure",
@@ -50,7 +50,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-crypto"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aegis-types",
  "bincode",
@@ -73,7 +73,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-erasure"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aegis-crypto",
  "aegis-types",
@@ -89,7 +89,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-ledger"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aegis-types",
  "async-trait",
@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-net"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aegis-types",
  "bincode",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-relay"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aegis-crypto",
  "aegis-types",
@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-types"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "bincode",
@@ -176,7 +176,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-zk"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aegis-crypto",
  "aegis-types",

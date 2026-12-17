@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
-  EyeOff,
   FileCode2,
   FileUp,
   Loader2,
@@ -13,7 +12,12 @@ import {
 } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
 import type { AuditVerifyResult, Language, ZkDeliveryProof } from '../types/aegis';
-import { byteLikeLength, byteLikeToHex, formatTimestamp, readFileAsText } from '../utils/cryptoFormat';
+import {
+  byteLikeLength,
+  byteLikeToHex,
+  formatTimestamp,
+  readFileAsText,
+} from '../utils/cryptoFormat';
 import { HashBadge } from './HashBadge';
 
 interface Tab4Props {
@@ -50,6 +54,7 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [rawJson, setRawJson] = useState<string>('');
+  const [showJsonInput, setShowJsonInput] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -62,14 +67,18 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
     }
   }, [preloadedCertificate]);
 
-  const parsedCertificate = useMemo<{ cert: ZkDeliveryProof | null; error: string | null }>(() => {
+  const parsedCertificate = useMemo<{
+    cert: ZkDeliveryProof | null;
+    error: string | null;
+  }>(() => {
     if (!rawJson.trim()) return { cert: null, error: null };
     try {
       const parsed: unknown = JSON.parse(rawJson);
       if (!isLikelyZkCertificate(parsed)) {
         return {
           cert: null,
-          error: 'Missing required ZkDeliveryProof fields (session_id, c_transfer, k_commit, r_plain, r_enc, groth16_proof_bytes).',
+          error:
+            'Missing required ZkDeliveryProof fields (session_id, c_transfer, k_commit, r_plain, r_enc, groth16_proof_bytes).',
         };
       }
       return { cert: parsed, error: null };
@@ -142,72 +151,91 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
     : [];
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-3xl space-y-8">
       {/* Header */}
-      <div className="border-b border-[#26262B] pb-4">
-        <div className="instrument-label text-[#FF4F17]">04 // GROTH16 BN254 ZERO-KNOWLEDGE AUDITOR</div>
-        <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-[#F4F3EE]">
-          {t.auditor.title}
-        </h2>
-        <p className="mt-1 text-xs text-[#9E9C95]">{t.auditor.subtitle}</p>
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">{t.auditor.title}</h1>
+        <p className="mt-1 text-sm text-zinc-400">{t.auditor.subtitle}</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* Left: .zkp Upload & JSON Inspector */}
-        <div className="instrument-panel space-y-4 p-4 xl:col-span-5">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".zkp,.json,application/json"
-            className="hidden"
-            onChange={(e) => void handleFilePicked(e.target.files?.[0] ?? null)}
-          />
+      {/* Certificate Input Card */}
+      <section className="rounded-xl border border-white/[0.08] bg-[#111113] p-6 space-y-5">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".zkp,.json,application/json"
+          className="hidden"
+          onChange={(e) => void handleFilePicked(e.target.files?.[0] ?? null)}
+        />
 
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={(e) => void handleDrop(e)}
-            onClick={() => fileInputRef.current?.click()}
-            className={`flex cursor-pointer flex-col items-center justify-center border border-dashed px-5 py-7 text-center transition ${
-              isDragging
-                ? 'border-[#4ADE80] bg-[#0D1410]'
-                : 'border-[#34343C] bg-[#0B0B0C] hover:border-[#9E9C95]'
-            }`}
-          >
-            <FileUp className="mb-2 h-5 w-5 text-[#FF4F17]" />
-            <p className="font-display text-sm font-semibold text-[#F4F3EE]">{t.auditor.dropZkpTitle}</p>
-            <p className="mt-1 text-[11px] text-[#9E9C95]">{t.auditor.dropZkpHint}</p>
-            {fileName && (
-              <span className="mt-2.5 border border-[#4ADE80]/35 bg-[#0D1410] px-2.5 py-0.5 font-mono text-[11px] text-[#4ADE80]">
-                {fileName}
-              </span>
-            )}
+        {/* Dropzone */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => void handleDrop(e)}
+          onClick={() => fileInputRef.current?.click()}
+          className={`cursor-pointer rounded-xl border border-dashed p-8 text-center transition ${
+            isDragging
+              ? 'border-emerald-400/60 bg-emerald-500/[0.04]'
+              : 'border-white/15 bg-[#111113] hover:border-white/25'
+          }`}
+        >
+          <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-[#18181B] text-zinc-300">
+            <FileUp className="h-4 w-4" />
           </div>
+          <p className="text-sm font-medium text-zinc-100">{t.auditor.dropZkpTitle}</p>
+          <p className="mt-1 text-xs text-zinc-400">{t.auditor.dropZkpHint}</p>
 
-          {recentCertificate && (
+          {fileName && (
+            <div className="mt-4 inline-flex items-center gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/[0.08] px-3 py-1 font-mono text-xs text-emerald-400">
+              <span>{fileName}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Helper Actions: Load Recent + Toggle Raw JSON */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {recentCertificate && (
+              <button
+                type="button"
+                onClick={handleLoadRecent}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.06]"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+                <span>{t.auditor.loadRecentBtn}</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={handleLoadRecent}
-              className="inline-flex w-full items-center justify-center gap-2 border border-[#34343C] bg-[#17171A] px-4 py-2.5 font-mono text-xs font-semibold text-[#F4F3EE] transition hover:border-[#FF4F17] hover:text-[#FF4F17]"
+              onClick={() => setShowJsonInput((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-transparent px-3 py-1.5 text-xs font-medium text-zinc-400 transition hover:bg-white/[0.04] hover:text-zinc-200"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#FF4F17]" />
-              <span>{t.auditor.loadRecentBtn}</span>
+              <FileCode2 className="h-3.5 w-3.5" />
+              <span>{t.auditor.togglePasteJson}</span>
             </button>
-          )}
+          </div>
 
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[#9E9C95]">
-                <FileCode2 className="h-3.5 w-3.5 text-[#FF4F17]" />
-                <span>{t.auditor.pasteJsonLabel}</span>
+          {parsedCertificate.cert && (
+            <span className="text-xs text-emerald-400">{t.auditor.jsonValid}</span>
+          )}
+        </div>
+
+        {/* Collapsible Raw JSON Input */}
+        {showJsonInput && (
+          <div className="space-y-2 border-t border-white/[0.06] pt-4">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-medium text-zinc-400">
+                {t.auditor.pasteJsonLabel}
               </label>
               {rawJson.trim() && (
                 <span
-                  className={`font-mono text-[10px] ${
-                    parsedCertificate.cert ? 'text-[#4ADE80]' : 'text-[#EF4444]'
+                  className={`text-xs ${
+                    parsedCertificate.cert ? 'text-emerald-400' : 'text-rose-400'
                   }`}
                 >
                   {parsedCertificate.cert ? t.auditor.jsonValid : t.auditor.jsonInvalid}
@@ -215,223 +243,198 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
               )}
             </div>
             <textarea
-              rows={9}
+              rows={7}
               value={rawJson}
-              onChange={(e) => setRawJson(e.target.value)}
+              onChange={(e) => {
+                setRawJson(e.target.value);
+                setFileName(null);
+              }}
               placeholder='{"version":1,"session_id":[...],"c_transfer":[...],"k_commit":[...],...}'
-              className="w-full border border-[#26262B] bg-[#0B0B0C] p-3 font-mono text-xs text-[#F4F3EE] placeholder:text-[#62615B] focus:border-[#FF4F17] focus:outline-none"
+              className="w-full rounded-lg border border-white/[0.08] bg-[#18181B] p-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-white/25 focus:outline-none"
             />
           </div>
+        )}
 
-          {(parseError || parsedCertificate.error) && (
-            <div className="flex items-start gap-2 border border-[#EF4444]/40 bg-[#180C0D] px-3 py-2 font-mono text-xs text-[#EF4444]">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{parseError ?? parsedCertificate.error}</span>
-            </div>
+        {(parseError || parsedCertificate.error) && (
+          <div className="flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.06] px-3.5 py-2.5 text-xs text-rose-400">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{parseError ?? parsedCertificate.error}</span>
+          </div>
+        )}
+
+        {parsedCertificate.cert && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+            <span className="rounded-md bg-[#18181B] px-2 py-1 font-mono text-zinc-300">
+              v{parsedCertificate.cert.version}
+            </span>
+            <span className="rounded-md bg-[#18181B] px-2 py-1 font-mono">
+              SNARK: {byteLikeLength(parsedCertificate.cert.groth16_proof_bytes)} B
+            </span>
+            <span className="rounded-md bg-[#18181B] px-2 py-1 font-mono">
+              {formatTimestamp(parsedCertificate.cert.generated_at_unix, lang)}
+            </span>
+            <HashBadge
+              label="C_transfer"
+              value={byteLikeToHex(parsedCertificate.cert.c_transfer)}
+              accent="emerald"
+              copyLabel={t.copyHash}
+              copiedLabel={t.copied}
+            />
+          </div>
+        )}
+
+        <button
+          type="button"
+          disabled={!parsedCertificate.cert || isVerifying}
+          onClick={() => void handleVerify()}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#FAFAFA] px-4 py-2.5 text-sm font-medium text-[#09090B] transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {isVerifying ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <ShieldCheck className="h-4 w-4" />
           )}
+          <span>{isVerifying ? t.auditor.verifying : t.auditor.verifyBtn}</span>
+        </button>
+      </section>
 
-          <button
-            type="button"
-            disabled={!parsedCertificate.cert || isVerifying}
-            onClick={() => void handleVerify()}
-            className="inline-flex w-full items-center justify-center gap-2 bg-[#4ADE80] px-5 py-3 font-mono text-xs font-bold uppercase tracking-wider text-[#0B0B0C] transition hover:bg-[#6EE79A] disabled:cursor-not-allowed disabled:opacity-40"
+      {/* Verification Results */}
+      {auditResult && (
+        <section className="rounded-xl border border-white/[0.08] bg-[#111113] p-6 space-y-6">
+          {/* Result Banner */}
+          <div
+            className={`flex items-start gap-3 rounded-lg border px-4 py-3.5 ${
+              auditResult.valid
+                ? 'border-emerald-500/25 bg-emerald-500/[0.08] text-emerald-400'
+                : 'border-rose-500/30 bg-rose-500/[0.08] text-rose-400'
+            }`}
           >
-            {isVerifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-            <span>{isVerifying ? t.auditor.verifying : t.auditor.verifyBtn}</span>
-          </button>
-        </div>
-
-        {/* Right: Verification Checks + Zero-Knowledge Redaction Matrix */}
-        <div className="space-y-5 xl:col-span-7">
-          <div className="instrument-panel space-y-4 p-4">
-            <div className="border-b border-[#26262B] pb-3 instrument-label text-[#F4F3EE]">
-              {t.auditor.resultsTitle}
-            </div>
-
-            {!auditResult ? (
-              <div className="border border-dashed border-[#26262B] bg-[#0B0B0C] px-4 py-8 text-center font-mono text-xs text-[#62615B]">
-                {t.auditor.noVerificationYet}
-              </div>
+            {auditResult.valid ? (
+              <Check className="mt-0.5 h-5 w-5 shrink-0" />
             ) : (
-              <div className="space-y-4">
-                <div
-                  className={`flex items-center gap-3 border px-4 py-3 ${
-                    auditResult.valid
-                      ? 'border-[#4ADE80]/50 bg-[#0D1410] text-[#4ADE80]'
-                      : 'border-[#EF4444]/50 bg-[#180C0D] text-[#EF4444]'
-                  }`}
-                >
-                  {auditResult.valid ? (
-                    <Check className="h-5 w-5 shrink-0" />
-                  ) : (
-                    <X className="h-5 w-5 shrink-0" />
-                  )}
-                  <div>
-                    <div className="font-mono text-xs font-bold tracking-wide">
-                      {auditResult.valid ? t.auditor.overallValid : t.auditor.overallInvalid}
-                    </div>
-                    {auditResult.error_message && (
-                      <div className="mt-1 font-mono text-xs text-[#EF4444]">{auditResult.error_message}</div>
-                    )}
-                    {auditResult.details && (
-                      <div className="mt-1 text-xs text-[#F4F3EE]/90">{auditResult.details}</div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {checkItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`border p-3.5 ${
-                        item.passed
-                          ? 'border-[#4ADE80]/35 bg-[#0B120D]'
-                          : 'border-[#EF4444]/45 bg-[#140B0C]'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="font-display text-xs font-bold text-[#F4F3EE]">{item.title}</span>
-                        {item.passed ? (
-                          <Check className="h-4 w-4 shrink-0 text-[#4ADE80]" />
-                        ) : (
-                          <X className="h-4 w-4 shrink-0 text-[#EF4444]" />
-                        )}
-                      </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-[#9E9C95]">{item.desc}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <HashBadge
-                    label="SessionId"
-                    value={auditResult.session_id}
-                    accent="slate"
-                    copyLabel={t.copyHash}
-                    copiedLabel={t.copied}
-                  />
-                  <HashBadge
-                    label="C_transfer"
-                    value={auditResult.c_transfer}
-                    accent="emerald"
-                    copyLabel={t.copyHash}
-                    copiedLabel={t.copied}
-                  />
-                  <HashBadge
-                    label="K_commit"
-                    value={auditResult.k_commit}
-                    accent="amber"
-                    copyLabel={t.copyHash}
-                    copiedLabel={t.copied}
-                  />
-                  <HashBadge
-                    label="R_plain"
-                    value={auditResult.r_plain}
-                    accent="slate"
-                    copyLabel={t.copyHash}
-                    copiedLabel={t.copied}
-                  />
-                  <HashBadge
-                    label="R_enc"
-                    value={auditResult.r_enc}
-                    accent="slate"
-                    copyLabel={t.copyHash}
-                    copiedLabel={t.copied}
-                  />
-                </div>
-              </div>
+              <X className="mt-0.5 h-5 w-5 shrink-0" />
             )}
+            <div className="space-y-1">
+              <div className="text-sm font-semibold">
+                {auditResult.valid ? t.auditor.overallValid : t.auditor.overallInvalid}
+              </div>
+              {auditResult.error_message && (
+                <p className="font-mono text-xs text-rose-300">{auditResult.error_message}</p>
+              )}
+              {auditResult.details && (
+                <p className="text-xs text-zinc-300">{auditResult.details}</p>
+              )}
+            </div>
           </div>
 
-          {/* Zero-Knowledge Redaction Matrix */}
-          <div className="instrument-panel space-y-4 p-4">
-            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#F4F3EE]">
-              <EyeOff className="h-4 w-4 text-[#FF4F17]" />
-              <span>{t.auditor.privacyPanelTitle}</span>
-            </div>
-            <p className="text-xs leading-relaxed text-[#9E9C95]">{t.auditor.privacyPanelDesc}</p>
-
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {[
-                {
-                  label: t.auditor.hiddenItems.fileContent,
-                  hidden: auditResult ? auditResult.privacy_guarantees.file_content_hidden : true,
-                },
-                {
-                  label: t.auditor.hiddenItems.filename,
-                  hidden: auditResult ? auditResult.privacy_guarantees.filename_hidden : true,
-                },
-                {
-                  label: t.auditor.hiddenItems.kFile,
-                  hidden: auditResult ? auditResult.privacy_guarantees.k_file_hidden : true,
-                },
-                {
-                  label: t.auditor.hiddenItems.salt256,
-                  hidden: auditResult ? auditResult.privacy_guarantees.salt_256_hidden : true,
-                },
-              ].map((row) => (
-                <div
-                  key={row.label}
-                  className="flex items-center justify-between gap-2 border border-[#26262B] bg-[#0B0B0C] px-3 py-2.5"
-                >
-                  <div className="flex items-center gap-2 text-xs font-medium text-[#F4F3EE]">
-                    <Lock className="h-3.5 w-3.5 text-[#4ADE80]" />
-                    <span>{row.label}</span>
+          {/* 4 Cryptographic Check Rows */}
+          <div>
+            <h2 className="mb-2 text-sm font-semibold text-zinc-100">{t.auditor.resultsTitle}</h2>
+            <div className="divide-y divide-white/[0.06]">
+              {checkItems.map((item) => (
+                <div key={item.id} className="flex items-start justify-between gap-4 py-3">
+                  <div>
+                    <div className="text-sm font-medium text-zinc-100">{item.title}</div>
+                    <div className="mt-0.5 text-xs text-zinc-400">{item.desc}</div>
                   </div>
                   <span
-                    className={`border px-2 py-0.5 font-mono text-[10px] font-bold ${
-                      row.hidden
-                        ? 'border-[#4ADE80]/35 bg-[#0D1410] text-[#4ADE80]'
-                        : 'border-[#EF4444]/40 bg-[#180C0D] text-[#EF4444]'
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      item.passed
+                        ? 'bg-emerald-500/10 text-emerald-400'
+                        : 'bg-rose-500/10 text-rose-400'
                     }`}
                   >
-                    {t.auditor.hiddenBadge}
+                    {item.passed ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
+                    <span>{item.passed ? t.common.verified : t.common.rejected}</span>
                   </span>
                 </div>
               ))}
             </div>
-
-            {parsedCertificate.cert && (
-              <div className="instrument-subpanel space-y-2.5 p-3.5">
-                <div className="instrument-label">{t.auditor.certFieldsTitle}</div>
-                <div className="flex flex-wrap gap-2 font-mono text-[11px] text-[#9E9C95]">
-                  <span className="border border-[#26262B] bg-[#111113] px-2 py-1 text-[#F4F3EE]">
-                    v{parsedCertificate.cert.version}
-                  </span>
-                  <span className="border border-[#26262B] bg-[#111113] px-2 py-1">
-                    Groth16 Proof: {byteLikeLength(parsedCertificate.cert.groth16_proof_bytes)} B
-                  </span>
-                  <span className="border border-[#26262B] bg-[#111113] px-2 py-1">
-                    VK: {byteLikeLength(parsedCertificate.cert.groth16_vk_bytes)} B
-                  </span>
-                  <span className="border border-[#26262B] bg-[#111113] px-2 py-1">
-                    Public Inputs: {byteLikeLength(parsedCertificate.cert.public_inputs_bytes)} B
-                  </span>
-                  <span className="border border-[#26262B] bg-[#111113] px-2 py-1">
-                    {formatTimestamp(parsedCertificate.cert.generated_at_unix, lang)}
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <HashBadge
-                    label="SessionId"
-                    value={byteLikeToHex(parsedCertificate.cert.session_id)}
-                    accent="slate"
-                    copyLabel={t.copyHash}
-                    copiedLabel={t.copied}
-                  />
-                  <HashBadge
-                    label="C_transfer"
-                    value={byteLikeToHex(parsedCertificate.cert.c_transfer)}
-                    accent="emerald"
-                    copyLabel={t.copyHash}
-                    copiedLabel={t.copied}
-                  />
-                </div>
-              </div>
-            )}
           </div>
+
+          {/* Verified Public Commitments */}
+          <div className="flex flex-wrap gap-2 border-t border-white/[0.06] pt-4">
+            <HashBadge
+              label="SessionId"
+              value={auditResult.session_id}
+              accent="slate"
+              copyLabel={t.copyHash}
+              copiedLabel={t.copied}
+            />
+            <HashBadge
+              label="C_transfer"
+              value={auditResult.c_transfer}
+              accent="emerald"
+              copyLabel={t.copyHash}
+              copiedLabel={t.copied}
+            />
+            <HashBadge
+              label="K_commit"
+              value={auditResult.k_commit}
+              accent="amber"
+              copyLabel={t.copyHash}
+              copiedLabel={t.copied}
+            />
+            <HashBadge
+              label="R_plain"
+              value={auditResult.r_plain}
+              accent="slate"
+              copyLabel={t.copyHash}
+              copiedLabel={t.copied}
+            />
+            <HashBadge
+              label="R_enc"
+              value={auditResult.r_enc}
+              accent="slate"
+              copyLabel={t.copyHash}
+              copiedLabel={t.copied}
+            />
+          </div>
+        </section>
+      )}
+
+      {/* Privacy Guarantee Card (4 Clean Rows) */}
+      <section className="rounded-xl border border-white/[0.08] bg-[#111113] p-6 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-100">{t.auditor.privacyPanelTitle}</h2>
+          <p className="mt-0.5 text-xs text-zinc-400">{t.auditor.privacyPanelDesc}</p>
         </div>
-      </div>
+
+        <div className="divide-y divide-white/[0.06]">
+          {[
+            {
+              label: t.auditor.hiddenItems.fileContent,
+              hidden: auditResult ? auditResult.privacy_guarantees.file_content_hidden : true,
+            },
+            {
+              label: t.auditor.hiddenItems.filename,
+              hidden: auditResult ? auditResult.privacy_guarantees.filename_hidden : true,
+            },
+            {
+              label: t.auditor.hiddenItems.kFile,
+              hidden: auditResult ? auditResult.privacy_guarantees.k_file_hidden : true,
+            },
+            {
+              label: t.auditor.hiddenItems.salt256,
+              hidden: auditResult ? auditResult.privacy_guarantees.salt_256_hidden : true,
+            },
+          ].map((row) => (
+            <div key={row.label} className="flex items-center justify-between gap-4 py-3 text-xs">
+              <span className="text-sm text-zinc-200">{row.label}</span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                  row.hidden
+                    ? 'bg-emerald-500/10 text-emerald-400'
+                    : 'bg-rose-500/10 text-rose-400'
+                }`}
+              >
+                <Lock className="h-3 w-3" />
+                <span>{t.auditor.hiddenBadge}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };
