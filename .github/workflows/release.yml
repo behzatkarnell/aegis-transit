@@ -17,31 +17,31 @@ env:
 
 jobs:
   build-binaries:
-    name: Build (${{ matrix.target }})
+    name: Build (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-gnu
+          - name: linux-x86_64
             os: ubuntu-latest
+            rust_targets: x86_64-unknown-linux-gnu
+            targets: x86_64-unknown-linux-gnu
             archive: tar.gz
-            ext: ""
-          - target: aarch64-unknown-linux-gnu
+          - name: linux-aarch64
             os: ubuntu-latest
+            rust_targets: aarch64-unknown-linux-gnu
+            targets: aarch64-unknown-linux-gnu
             archive: tar.gz
-            ext: ""
-          - target: x86_64-pc-windows-msvc
+          - name: windows-x86_64
             os: windows-latest
+            rust_targets: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
             archive: zip
-            ext: .exe
-          - target: x86_64-apple-darwin
+          - name: macos-universal
             os: macos-latest
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            targets: aarch64-apple-darwin x86_64-apple-darwin
             archive: tar.gz
-            ext: ""
-          - target: aarch64-apple-darwin
-            os: macos-latest
-            archive: tar.gz
-            ext: ""
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
@@ -50,10 +50,10 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust_targets }}
 
       - name: Install Linux aarch64 cross-compiler
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        if: matrix.name == 'linux-aarch64'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
@@ -61,33 +61,37 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.name }}
 
-      - name: Build stripped LTO release binary
+      - name: Build and package Unix release archive(s)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
           CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
           AR_aarch64_unknown_linux_gnu: aarch64-linux-gnu-ar
-        run: cargo build --release --locked --target ${{ matrix.target }} -p aegis-cli
-
-      - name: Package Unix archive (.tar.gz)
-        if: matrix.archive == 'tar.gz'
-        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p artifacts
-          tar -C "target/${{ matrix.target }}/release" -czf "artifacts/aegis-${{ github.ref_name }}-${{ matrix.target }}.tar.gz" "aegis${{ matrix.ext }}"
+          for target in ${{ matrix.targets }}; do
+            echo "==> Building release binary for ${target}"
+            cargo build --release --locked --target "${target}" -p aegis-cli
+            tar -C "target/${target}/release" -czf "artifacts/aegis-${{ github.ref_name }}-${target}.tar.gz" "aegis"
+          done
 
-      - name: Package Windows archive (.zip)
+      - name: Build and package Windows release archive
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
+          cargo build --release --locked --target x86_64-pc-windows-msvc -p aegis-cli
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          Compress-Archive -Path "target\${{ matrix.target }}\release\aegis${{ matrix.ext }}" -DestinationPath "artifacts\aegis-${{ github.ref_name }}-${{ matrix.target }}.zip" -Force
+          Compress-Archive -Path "target\x86_64-pc-windows-msvc\release\aegis.exe" -DestinationPath "artifacts\aegis-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip" -Force
 
       - name: Upload target artifact
         uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.target }}
+          name: release-${{ matrix.name }}
           path: artifacts/*
           if-no-files-found: error
 
@@ -115,7 +119,6 @@ jobs:
 
   docker-publish:
     name: Build & Push Multi-Arch Container
-    needs: build-binaries
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

@@ -12,7 +12,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.83"
 license = "MIT OR Apache-2.0"
@@ -25,13 +25,13 @@ categories = ["cryptography", "network-programming", "command-line-utilities"]
 
 [workspace.dependencies]
 # Internal workspace crates
-aegis-types = { version = "0.1.1", path = "crates/aegis-types" }
-aegis-crypto = { version = "0.1.1", path = "crates/aegis-crypto" }
-aegis-erasure = { version = "0.1.1", path = "crates/aegis-erasure" }
-aegis-net = { version = "0.1.1", path = "crates/aegis-net" }
-aegis-relay = { version = "0.1.1", path = "crates/aegis-relay" }
-aegis-ledger = { version = "0.1.1", path = "crates/aegis-ledger" }
-aegis-zk = { version = "0.1.1", path = "crates/aegis-zk" }
+aegis-types = { version = "0.1.2", path = "crates/aegis-types" }
+aegis-crypto = { version = "0.1.2", path = "crates/aegis-crypto" }
+aegis-erasure = { version = "0.1.2", path = "crates/aegis-erasure" }
+aegis-net = { version = "0.1.2", path = "crates/aegis-net" }
+aegis-relay = { version = "0.1.2", path = "crates/aegis-relay" }
+aegis-ledger = { version = "0.1.2", path = "crates/aegis-ledger" }
+aegis-zk = { version = "0.1.2", path = "crates/aegis-zk" }
 
 # Serialization & Core Utilities
 serde = { version = "1.0", features = ["derive"] }
