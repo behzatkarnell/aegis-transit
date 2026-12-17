@@ -3,41 +3,115 @@
 @tailwind utilities;
 
 @layer base {
+  html,
   body {
-    background-color: #020617;
-    color: #f1f5f9;
-    background-image:
-      radial-gradient(circle at 15% 15%, rgba(6, 182, 212, 0.07), transparent 35%),
-      radial-gradient(circle at 85% 10%, rgba(16, 185, 129, 0.06), transparent 30%),
-      linear-gradient(to right, rgba(30, 41, 59, 0.22) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(30, 41, 59, 0.22) 1px, transparent 1px);
-    background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    background-color: #0b0b0c;
+    color: #f4f3ee;
+    font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  .font-mono {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-.cyber-card {
-  @apply rounded-xl border border-slate-800/90 bg-slate-900/75 backdrop-blur-md shadow-xl shadow-black/30;
+/* Precision engineering grid backdrop */
+.hairline-grid {
+  background-color: #0b0b0c;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
-.hash-badge {
-  @apply inline-flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-950/90 px-2 py-0.5 font-mono text-xs text-cyan-300;
+/* Machined instrument chassis panel */
+.instrument-panel {
+  background-color: #111113;
+  border: 1px solid #26262b;
+  border-radius: 3px;
 }
 
-/* Custom sleek dark scrollbar */
+.instrument-subpanel {
+  background-color: #0d0d0f;
+  border: 1px solid #232328;
+  border-radius: 2px;
+}
+
+.instrument-label {
+  @apply font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9E9C95];
+}
+
+/* Hardware fader range input (Braun / TE style) */
+.hardware-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  background: #1e1e22;
+  border: 1px solid #2e2e35;
+  border-radius: 1px;
+  outline: none;
+}
+
+.hardware-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 20px;
+  border-radius: 2px;
+  background: #f4f3ee;
+  border: 1px solid #0b0b0c;
+  box-shadow: inset 0 -2px 0 #ff4f17;
+  cursor: pointer;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.hardware-slider::-webkit-slider-thumb:hover {
+  background: #ffffff;
+  transform: scaleY(1.06);
+}
+
+.hardware-slider:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.hardware-slider::-moz-range-thumb {
+  width: 14px;
+  height: 20px;
+  border-radius: 2px;
+  background: #f4f3ee;
+  border: 1px solid #0b0b0c;
+  cursor: pointer;
+}
+
+/* Subtle telemetry CRT scanline overlay (purely structural, low opacity) */
+.telemetry-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 3px,
+    rgba(0, 0, 0, 0.22) 3px,
+    rgba(0, 0, 0, 0.22) 4px
+  );
+}
+
+/* Minimal industrial scrollbar */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #020617;
+  background: #0b0b0c;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 9999px;
+  background: #26262b;
+  border-radius: 1px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #3a3a44;
 }

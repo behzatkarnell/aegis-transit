@@ -179,6 +179,25 @@ export interface Translations {
     certFieldsTitle: string;
     noVerificationYet: string;
   };
+  sim: {
+    stageTag: string;
+    stageTitle: string;
+    fpsLabel: string;
+    clickRelayHint: string;
+    btnLiveTransit: string;
+    btnCrashSim: string;
+    btnFraudSlash: string;
+    btnZeroizeWave: string;
+    runningLabel: string;
+    recorderTitle: string;
+    senderTag: string;
+    mailboxTag: string;
+    receiverTag: string;
+    ledgerTag: string;
+    hoverClickToCrash: string;
+    hoverClickToRestore: string;
+    zeroizeCleared: string;
+  };
 }
 
 export const translations: Record<Language, Translations> = {
@@ -406,6 +425,25 @@ export const translations: Record<Language, Translations> = {
       certFieldsTitle: 'Sertifika Genel Alanları',
       noVerificationYet: 'Bir .zkp sertifikası yükleyin veya yapıştırın, ardından doğrulamayı başlatın.',
     },
+    sim: {
+      stageTag: 'CANLI FİZİK & PROTOKOL SİMÜLATÖRÜ // 60 FPS',
+      stageTitle: 'Kriptografik Transit & Kör Röle Sürüsü Sahnesi',
+      fpsLabel: 'TELEMETRİ',
+      clickRelayHint: 'Röle düğümlerine doğrudan tıklayarak canlı arıza / kurtarma enjekte edin',
+      btnLiveTransit: 'CANLI PQ AKTARIM',
+      btnCrashSim: '4 RÖLE ÇÖKMESİ',
+      btnFraudSlash: 'FAİRSWAP SLASHİNG',
+      btnZeroizeWave: 'ZEROIZE İMHA DALGASI',
+      runningLabel: 'YÜRÜTÜLÜYOR...',
+      recorderTitle: 'UÇUŞ KAYITÇISI // KRİPTOGRAFİK OLAY BANDI',
+      senderTag: 'GÖNDERİCİ // ML-KEM-768',
+      mailboxTag: 'KÖR POSTA KUTUSU',
+      receiverTag: 'ALICI // FAIRSWAP',
+      ledgerTag: 'BFT 3f+1 NOTER DEFTERİ',
+      hoverClickToCrash: 'ÇÖKERTMEK İÇİN TIKLA',
+      hoverClickToRestore: 'ONARMAK İÇİN TIKLA',
+      zeroizeCleared: '0x00 İMHA EDİLDİ',
+    },
   },
   en: {
     appName: 'AegisTransit',
@@ -630,6 +668,25 @@ export const translations: Record<Language, Translations> = {
       hiddenBadge: 'ZERO-KNOWLEDGE HIDDEN',
       certFieldsTitle: 'Inspected Certificate Public Fields',
       noVerificationYet: 'Drop or paste a .zkp certificate and run verification to inspect cryptographic proofs.',
+    },
+    sim: {
+      stageTag: 'LIVE PHYSICS & PROTOCOL SIMULATOR // 60 FPS',
+      stageTitle: 'Cryptographic Transit & Blind Relay Swarm Stage',
+      fpsLabel: 'TELEMETRY',
+      clickRelayHint: 'Click any relay node directly on canvas to inject live crash / recovery',
+      btnLiveTransit: 'LIVE PQ TRANSIT',
+      btnCrashSim: '4-RELAY CRASH SIM',
+      btnFraudSlash: 'FRAUD SLASHING SIM',
+      btnZeroizeWave: 'ZEROIZE PURGE WAVE',
+      runningLabel: 'EXECUTING...',
+      recorderTitle: 'FLIGHT RECORDER // CRYPTOGRAPHIC EVENT TAPE',
+      senderTag: 'SENDER // ML-KEM-768',
+      mailboxTag: 'BLIND MAILBOX',
+      receiverTag: 'RECEIVER // FAIRSWAP',
+      ledgerTag: 'BFT 3f+1 NOTARY LEDGER',
+      hoverClickToCrash: 'CLICK TO CRASH',
+      hoverClickToRestore: 'CLICK TO RESTORE',
+      zeroizeCleared: '0x00 ZEROIZED',
     },
   },
 };

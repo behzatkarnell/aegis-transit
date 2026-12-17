@@ -1,16 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
+  Check,
   EyeOff,
   FileCode2,
   FileUp,
-  KeyRound,
   Loader2,
   Lock,
   ShieldCheck,
   Sparkles,
-  XCircle,
+  X,
 } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
 import type { AuditVerifyResult, Language, ZkDeliveryProof } from '../types/aegis';
@@ -143,16 +142,19 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
     : [];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
-      <div>
-        <h2 className="text-xl font-bold tracking-tight text-white">{t.auditor.title}</h2>
-        <p className="mt-1 text-sm text-slate-400">{t.auditor.subtitle}</p>
+      <div className="border-b border-[#26262B] pb-4">
+        <div className="instrument-label text-[#FF4F17]">04 // GROTH16 BN254 ZERO-KNOWLEDGE AUDITOR</div>
+        <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-[#F4F3EE]">
+          {t.auditor.title}
+        </h2>
+        <p className="mt-1 text-xs text-[#9E9C95]">{t.auditor.subtitle}</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Left: .zkp Upload & JSON Inspector */}
-        <div className="cyber-card space-y-4 p-5 xl:col-span-5">
+        <div className="instrument-panel space-y-4 p-4 xl:col-span-5">
           <input
             ref={fileInputRef}
             type="file"
@@ -169,19 +171,17 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
             onDragLeave={() => setIsDragging(false)}
             onDrop={(e) => void handleDrop(e)}
             onClick={() => fileInputRef.current?.click()}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-5 py-7 text-center transition ${
+            className={`flex cursor-pointer flex-col items-center justify-center border border-dashed px-5 py-7 text-center transition ${
               isDragging
-                ? 'border-emerald-400 bg-emerald-950/25'
-                : 'border-slate-700/80 bg-slate-950/60 hover:border-cyan-500/60 hover:bg-slate-900/70'
+                ? 'border-[#4ADE80] bg-[#0D1410]'
+                : 'border-[#34343C] bg-[#0B0B0C] hover:border-[#9E9C95]'
             }`}
           >
-            <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-              <FileUp className="h-5 w-5" />
-            </div>
-            <p className="text-sm font-semibold text-slate-200">{t.auditor.dropZkpTitle}</p>
-            <p className="mt-1 text-xs text-slate-400">{t.auditor.dropZkpHint}</p>
+            <FileUp className="mb-2 h-5 w-5 text-[#FF4F17]" />
+            <p className="font-display text-sm font-semibold text-[#F4F3EE]">{t.auditor.dropZkpTitle}</p>
+            <p className="mt-1 text-[11px] text-[#9E9C95]">{t.auditor.dropZkpHint}</p>
             {fileName && (
-              <span className="mt-2.5 rounded-md border border-cyan-500/30 bg-cyan-950/40 px-2.5 py-0.5 font-mono text-xs text-cyan-300">
+              <span className="mt-2.5 border border-[#4ADE80]/35 bg-[#0D1410] px-2.5 py-0.5 font-mono text-[11px] text-[#4ADE80]">
                 {fileName}
               </span>
             )}
@@ -191,23 +191,23 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
             <button
               type="button"
               onClick={handleLoadRecent}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-950/30 px-4 py-2.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-900/40"
+              className="inline-flex w-full items-center justify-center gap-2 border border-[#34343C] bg-[#17171A] px-4 py-2.5 font-mono text-xs font-semibold text-[#F4F3EE] transition hover:border-[#FF4F17] hover:text-[#FF4F17]"
             >
-              <Sparkles className="h-4 w-4 text-cyan-400" />
+              <Sparkles className="h-3.5 w-3.5 text-[#FF4F17]" />
               <span>{t.auditor.loadRecentBtn}</span>
             </button>
           )}
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-                <FileCode2 className="h-3.5 w-3.5 text-cyan-400" />
+              <label className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[#9E9C95]">
+                <FileCode2 className="h-3.5 w-3.5 text-[#FF4F17]" />
                 <span>{t.auditor.pasteJsonLabel}</span>
               </label>
               {rawJson.trim() && (
                 <span
-                  className={`font-mono text-[11px] ${
-                    parsedCertificate.cert ? 'text-emerald-400' : 'text-rose-400'
+                  className={`font-mono text-[10px] ${
+                    parsedCertificate.cert ? 'text-[#4ADE80]' : 'text-[#EF4444]'
                   }`}
                 >
                   {parsedCertificate.cert ? t.auditor.jsonValid : t.auditor.jsonInvalid}
@@ -219,12 +219,12 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
               value={rawJson}
               onChange={(e) => setRawJson(e.target.value)}
               placeholder='{"version":1,"session_id":[...],"c_transfer":[...],"k_commit":[...],...}'
-              className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+              className="w-full border border-[#26262B] bg-[#0B0B0C] p-3 font-mono text-xs text-[#F4F3EE] placeholder:text-[#62615B] focus:border-[#FF4F17] focus:outline-none"
             />
           </div>
 
           {(parseError || parsedCertificate.error) && (
-            <div className="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">
+            <div className="flex items-start gap-2 border border-[#EF4444]/40 bg-[#180C0D] px-3 py-2 font-mono text-xs text-[#EF4444]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{parseError ?? parsedCertificate.error}</span>
             </div>
@@ -234,49 +234,47 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
             type="button"
             disabled={!parsedCertificate.cert || isVerifying}
             onClick={() => void handleVerify()}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex w-full items-center justify-center gap-2 bg-[#4ADE80] px-5 py-3 font-mono text-xs font-bold uppercase tracking-wider text-[#0B0B0C] transition hover:bg-[#6EE79A] disabled:cursor-not-allowed disabled:opacity-40"
           >
             {isVerifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             <span>{isVerifying ? t.auditor.verifying : t.auditor.verifyBtn}</span>
           </button>
         </div>
 
-        {/* Right: Verification Checks + Zero-Knowledge Privacy Audit */}
+        {/* Right: Verification Checks + Zero-Knowledge Redaction Matrix */}
         <div className="space-y-5 xl:col-span-7">
-          {/* Verification Results */}
-          <div className="cyber-card space-y-4 p-5">
-            <div className="flex items-center gap-2 text-base font-bold text-white border-b border-slate-800 pb-3">
-              <KeyRound className="h-4 w-4 text-emerald-400" />
-              <span>{t.auditor.resultsTitle}</span>
+          <div className="instrument-panel space-y-4 p-4">
+            <div className="border-b border-[#26262B] pb-3 instrument-label text-[#F4F3EE]">
+              {t.auditor.resultsTitle}
             </div>
 
             {!auditResult ? (
-              <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/50 px-4 py-8 text-center text-xs text-slate-400">
+              <div className="border border-dashed border-[#26262B] bg-[#0B0B0C] px-4 py-8 text-center font-mono text-xs text-[#62615B]">
                 {t.auditor.noVerificationYet}
               </div>
             ) : (
               <div className="space-y-4">
                 <div
-                  className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${
+                  className={`flex items-center gap-3 border px-4 py-3 ${
                     auditResult.valid
-                      ? 'border-emerald-500/50 bg-emerald-950/30 text-emerald-200'
-                      : 'border-rose-500/50 bg-rose-950/30 text-rose-200'
+                      ? 'border-[#4ADE80]/50 bg-[#0D1410] text-[#4ADE80]'
+                      : 'border-[#EF4444]/50 bg-[#180C0D] text-[#EF4444]'
                   }`}
                 >
                   {auditResult.valid ? (
-                    <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-400" />
+                    <Check className="h-5 w-5 shrink-0" />
                   ) : (
-                    <XCircle className="h-6 w-6 shrink-0 text-rose-400" />
+                    <X className="h-5 w-5 shrink-0" />
                   )}
                   <div>
                     <div className="font-mono text-xs font-bold tracking-wide">
                       {auditResult.valid ? t.auditor.overallValid : t.auditor.overallInvalid}
                     </div>
                     {auditResult.error_message && (
-                      <div className="mt-1 text-xs text-rose-300">{auditResult.error_message}</div>
+                      <div className="mt-1 font-mono text-xs text-[#EF4444]">{auditResult.error_message}</div>
                     )}
                     {auditResult.details && (
-                      <div className="mt-1 text-xs text-slate-300">{auditResult.details}</div>
+                      <div className="mt-1 text-xs text-[#F4F3EE]/90">{auditResult.details}</div>
                     )}
                   </div>
                 </div>
@@ -285,21 +283,21 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
                   {checkItems.map((item) => (
                     <div
                       key={item.id}
-                      className={`rounded-xl border p-3.5 ${
+                      className={`border p-3.5 ${
                         item.passed
-                          ? 'border-emerald-500/35 bg-emerald-950/15'
-                          : 'border-rose-500/45 bg-rose-950/20'
+                          ? 'border-[#4ADE80]/35 bg-[#0B120D]'
+                          : 'border-[#EF4444]/45 bg-[#140B0C]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-bold text-white">{item.title}</span>
+                        <span className="font-display text-xs font-bold text-[#F4F3EE]">{item.title}</span>
                         {item.passed ? (
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                          <Check className="h-4 w-4 shrink-0 text-[#4ADE80]" />
                         ) : (
-                          <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                          <X className="h-4 w-4 shrink-0 text-[#EF4444]" />
                         )}
                       </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">{item.desc}</p>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-[#9E9C95]">{item.desc}</p>
                     </div>
                   ))}
                 </div>
@@ -322,7 +320,7 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
                   <HashBadge
                     label="K_commit"
                     value={auditResult.k_commit}
-                    accent="cyan"
+                    accent="amber"
                     copyLabel={t.copyHash}
                     copiedLabel={t.copied}
                   />
@@ -345,13 +343,13 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
             )}
           </div>
 
-          {/* Zero-Knowledge Privacy Audit Panel */}
-          <div className="cyber-card border-cyan-500/30 space-y-4 p-5">
-            <div className="flex items-center gap-2 text-base font-bold text-cyan-200">
-              <EyeOff className="h-5 w-5 text-cyan-400" />
+          {/* Zero-Knowledge Redaction Matrix */}
+          <div className="instrument-panel space-y-4 p-4">
+            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#F4F3EE]">
+              <EyeOff className="h-4 w-4 text-[#FF4F17]" />
               <span>{t.auditor.privacyPanelTitle}</span>
             </div>
-            <p className="text-xs leading-relaxed text-slate-300">{t.auditor.privacyPanelDesc}</p>
+            <p className="text-xs leading-relaxed text-[#9E9C95]">{t.auditor.privacyPanelDesc}</p>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {[
@@ -374,17 +372,17 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
               ].map((row) => (
                 <div
                   key={row.label}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5"
+                  className="flex items-center justify-between gap-2 border border-[#26262B] bg-[#0B0B0C] px-3 py-2.5"
                 >
-                  <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
-                    <Lock className="h-3.5 w-3.5 text-emerald-400" />
+                  <div className="flex items-center gap-2 text-xs font-medium text-[#F4F3EE]">
+                    <Lock className="h-3.5 w-3.5 text-[#4ADE80]" />
                     <span>{row.label}</span>
                   </div>
                   <span
-                    className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold ${
+                    className={`border px-2 py-0.5 font-mono text-[10px] font-bold ${
                       row.hidden
-                        ? 'border border-emerald-500/35 bg-emerald-950/40 text-emerald-300'
-                        : 'border border-rose-500/35 bg-rose-950/40 text-rose-300'
+                        ? 'border-[#4ADE80]/35 bg-[#0D1410] text-[#4ADE80]'
+                        : 'border-[#EF4444]/40 bg-[#180C0D] text-[#EF4444]'
                     }`}
                   >
                     {t.auditor.hiddenBadge}
@@ -394,24 +392,22 @@ export const Tab4ZkAuditor: React.FC<Tab4Props> = ({
             </div>
 
             {parsedCertificate.cert && (
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-2.5">
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  {t.auditor.certFieldsTitle}
-                </div>
-                <div className="flex flex-wrap gap-2 font-mono text-xs text-slate-300">
-                  <span className="rounded border border-slate-800 bg-slate-900 px-2.5 py-1">
+              <div className="instrument-subpanel space-y-2.5 p-3.5">
+                <div className="instrument-label">{t.auditor.certFieldsTitle}</div>
+                <div className="flex flex-wrap gap-2 font-mono text-[11px] text-[#9E9C95]">
+                  <span className="border border-[#26262B] bg-[#111113] px-2 py-1 text-[#F4F3EE]">
                     v{parsedCertificate.cert.version}
                   </span>
-                  <span className="rounded border border-slate-800 bg-slate-900 px-2.5 py-1">
+                  <span className="border border-[#26262B] bg-[#111113] px-2 py-1">
                     Groth16 Proof: {byteLikeLength(parsedCertificate.cert.groth16_proof_bytes)} B
                   </span>
-                  <span className="rounded border border-slate-800 bg-slate-900 px-2.5 py-1">
+                  <span className="border border-[#26262B] bg-[#111113] px-2 py-1">
                     VK: {byteLikeLength(parsedCertificate.cert.groth16_vk_bytes)} B
                   </span>
-                  <span className="rounded border border-slate-800 bg-slate-900 px-2.5 py-1">
+                  <span className="border border-[#26262B] bg-[#111113] px-2 py-1">
                     Public Inputs: {byteLikeLength(parsedCertificate.cert.public_inputs_bytes)} B
                   </span>
-                  <span className="rounded border border-slate-800 bg-slate-900 px-2.5 py-1">
+                  <span className="border border-[#26262B] bg-[#111113] px-2 py-1">
                     {formatTimestamp(parsedCertificate.cert.generated_at_unix, lang)}
                   </span>
                 </div>

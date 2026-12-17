@@ -1,21 +1,17 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
-  Cpu,
+  Check,
   Download,
-  FileCheck2,
   FileSearch,
   Layers,
   Loader2,
   Lock,
-  Network,
   Play,
   Radio,
-  ShieldCheck,
   Trash2,
-  UploadCloud,
-  XCircle,
+  Upload,
+  X,
 } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
 import type { AegisSystemState, RoutingMode, StartTransferRequest, ZkDeliveryProof } from '../types/aegis';
@@ -29,6 +25,21 @@ interface Tab1Props {
   isSubmitting: boolean;
   onStartTransfer: (req: StartTransferRequest) => Promise<void>;
   onOpenZkpInAuditor: (cert: ZkDeliveryProof) => void;
+}
+
+function previewFirstBytesHex(b64: string, maxBytes = 32): string {
+  if (!b64) return '';
+  try {
+    const bin = window.atob(b64.slice(0, 64));
+    const slice = bin.slice(0, maxBytes);
+    const bytes: string[] = [];
+    for (let i = 0; i < slice.length; i += 1) {
+      bytes.push(slice.charCodeAt(i).toString(16).padStart(2, '0'));
+    }
+    return bytes.join(' ');
+  } catch {
+    return '';
+  }
 }
 
 export const Tab1TransferStudio: React.FC<Tab1Props> = ({
@@ -55,6 +66,7 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
 
   const totalShards = dataShards + parityShards;
   const chunkCount = selectedFile ? Math.ceil(selectedFile.size / CHUNK_SIZE_BYTES) : 0;
+  const hexHead = useMemo(() => previewFirstBytesHex(fileBase64, 24), [fileBase64]);
 
   const handleFilePicked = async (file: File | null) => {
     if (!file) return;
@@ -126,33 +138,39 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
     .replace('{k}', String(dataShards));
 
   return (
-    <div className="space-y-6">
-      {/* Header + Hybrid Post-Quantum Lock Badge */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+    <div className="space-y-5">
+      {/* Section Header */}
+      <div className="flex flex-col gap-3 border-b border-[#26262B] pb-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-white">{t.studio.title}</h2>
-          <p className="mt-1 text-sm text-slate-400">{t.studio.subtitle}</p>
+          <div className="instrument-label text-[#FF4F17]">01 // TRANSIT STUDIO</div>
+          <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-[#F4F3EE]">
+            {t.studio.title}
+          </h2>
+          <p className="mt-1 text-xs text-[#9E9C95]">{t.studio.subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-3 rounded-xl border border-emerald-500/35 bg-emerald-950/25 px-4 py-2.5 shadow-lg shadow-emerald-950/30">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
-            <Lock className="h-5 w-5" />
-          </div>
+        <div className="flex items-center gap-3 border border-[#26262B] bg-[#111113] px-3.5 py-2">
+          <Lock className="h-4 w-4 shrink-0 text-[#4ADE80]" />
           <div>
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300">
+            <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#4ADE80]">
               <span>{t.studio.pqBadgeTitle}</span>
               <TooltipInfo text={t.studio.pqTooltip} />
             </div>
-            <div className="font-mono text-xs text-slate-200">{t.studio.pqBadgeDesc}</div>
+            <div className="font-mono text-[11px] text-[#F4F3EE]">{t.studio.pqBadgeDesc}</div>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* Left Column: File Selector + Routing + RS + Escrow */}
-        <form onSubmit={handleLaunch} className="space-y-5 xl:col-span-6">
-          {/* Drag and drop file selector */}
-          <div className="cyber-card p-5">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        {/* Left Instrument Column: File Payload + Routing + Hardware Faders + Escrow */}
+        <form onSubmit={handleLaunch} className="space-y-4 xl:col-span-6">
+          {/* Payload Dropzone */}
+          <div className="instrument-panel p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="instrument-label">PAYLOAD INPUT // 64 KiB CHUNKING</span>
+              <span className="font-mono text-[10px] text-[#62615B]">CLIENT-SIDE FILEREADER</span>
+            </div>
+
             <input
               ref={fileInputRef}
               type="file"
@@ -169,138 +187,135 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
                 onDragLeave={() => setIsDragging(false)}
                 onDrop={(e) => void handleDrop(e)}
                 onClick={() => fileInputRef.current?.click()}
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-9 text-center transition ${
+                className={`flex cursor-pointer flex-col items-center justify-center border border-dashed px-6 py-8 text-center transition ${
                   isDragging
-                    ? 'border-cyan-400 bg-cyan-950/25'
-                    : 'border-slate-700/80 bg-slate-950/60 hover:border-cyan-500/60 hover:bg-slate-900/70'
+                    ? 'border-[#FF4F17] bg-[#1B120F]'
+                    : 'border-[#34343C] bg-[#0B0B0C] hover:border-[#9E9C95]'
                 }`}
               >
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-cyan-500/30 bg-cyan-500/10 text-cyan-400">
-                  <UploadCloud className="h-6 w-6" />
-                </div>
-                <p className="text-sm font-medium text-slate-200">
+                <Upload className="mb-2.5 h-5 w-5 text-[#FF4F17]" />
+                <p className="font-display text-sm font-semibold text-[#F4F3EE]">
                   {isDragging ? t.studio.dropzoneActive : t.studio.dropzoneTitle}
                 </p>
-                <p className="mt-1.5 max-w-md text-xs text-slate-400">{t.studio.dropzoneHint}</p>
+                <p className="mt-1 max-w-md text-[11px] text-[#9E9C95]">{t.studio.dropzoneHint}</p>
               </div>
             ) : (
-              <div className="rounded-xl border border-cyan-500/30 bg-slate-950/80 p-4">
+              <div className="instrument-subpanel p-3.5 space-y-3">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-300">
-                      <FileCheck2 className="h-5 w-5" />
+                  <div>
+                    <div className="instrument-label">{t.studio.selectedFile}</div>
+                    <div className="mt-0.5 break-all font-mono text-sm font-semibold text-[#F4F3EE]">
+                      {selectedFile.name}
                     </div>
-                    <div>
-                      <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                        {t.studio.selectedFile}
-                      </div>
-                      <div className="mt-0.5 break-all font-mono text-sm font-semibold text-white">
-                        {selectedFile.name}
-                      </div>
-                      <div className="mt-1 font-mono text-xs text-slate-400">
-                        {selectedFile.type || 'application/octet-stream'}
-                      </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-[#62615B]">
+                      {selectedFile.type || 'application/octet-stream'}
                     </div>
                   </div>
-
                   <button
                     type="button"
                     onClick={handleClearFile}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300 transition hover:border-rose-500/50 hover:text-rose-300"
+                    className="inline-flex items-center gap-1 border border-[#26262B] bg-[#111113] px-2.5 py-1 font-mono text-[11px] text-[#9E9C95] transition hover:border-[#EF4444] hover:text-[#EF4444]"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-3 w-3" />
                     <span>{t.studio.clearFile}</span>
                   </button>
                 </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-3">
-                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                    <div className="text-[11px] uppercase tracking-wider text-slate-400">{t.studio.fileSize}</div>
-                    <div className="mt-0.5 font-mono text-sm font-bold text-emerald-300">
+                <div className="grid grid-cols-2 gap-px bg-[#26262B] border border-[#26262B]">
+                  <div className="bg-[#0B0B0C] px-3 py-2">
+                    <div className="instrument-label">{t.studio.fileSize}</div>
+                    <div className="mt-0.5 font-mono text-sm font-bold text-[#4ADE80]">
                       {formatBytes(selectedFile.size)}
-                      <span className="ml-2 text-xs font-normal text-slate-400">
+                      <span className="ml-2 text-[11px] font-normal text-[#62615B]">
                         ({selectedFile.size.toLocaleString()} B)
                       </span>
                     </div>
                   </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                    <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-slate-400">
-                      <span>{t.studio.chunkCountLabel}</span>
-                      <span className="font-mono text-[10px] text-cyan-400">{t.studio.chunkFormula}</span>
+                  <div className="bg-[#0B0B0C] px-3 py-2">
+                    <div className="flex items-center justify-between">
+                      <span className="instrument-label">{t.studio.chunkCountLabel}</span>
+                      <span className="font-mono text-[10px] text-[#62615B]">{t.studio.chunkFormula}</span>
                     </div>
-                    <div className="mt-0.5 font-mono text-sm font-bold text-cyan-300">
-                      {chunkCount} <span className="text-xs font-normal text-slate-400">× 64 KiB</span>
+                    <div className="mt-0.5 font-mono text-sm font-bold text-[#F4F3EE]">
+                      {chunkCount} <span className="text-[11px] font-normal text-[#9E9C95]">× 64 KiB</span>
                     </div>
                   </div>
                 </div>
+
+                {hexHead && (
+                  <div className="border border-[#26262B] bg-[#070708] px-2.5 py-1.5 font-mono text-[10px] text-[#9E9C95]">
+                    <span className="mr-2 text-[#62615B]">HEX[0..24]:</span>
+                    <span className="text-[#F4F3EE]">{hexHead}</span>
+                  </div>
+                )}
               </div>
             )}
 
             {fileError && (
-              <div className="mt-3 flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">
+              <div className="mt-3 flex items-center gap-2 border border-[#EF4444]/40 bg-[#180C0D] px-3 py-2 font-mono text-xs text-[#EF4444]">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>{fileError}</span>
               </div>
             )}
           </div>
 
-          {/* Routing Mode & Reed-Solomon (k, m) Sliders */}
-          <div className="cyber-card space-y-5 p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-white">
-              <Network className="h-4 w-4 text-cyan-400" />
-              <span>{t.studio.routingTitle}</span>
+          {/* Routing & Hardware Reed-Solomon Faders */}
+          <div className="instrument-panel p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="instrument-label">{t.studio.routingTitle}</span>
+              <span className="font-mono text-[11px] text-[#F4F3EE]">
+                RS({dataShards}, {parityShards}) → N={totalShards}
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setRoutingMode('DirectQuic')}
-                className={`rounded-xl border p-3.5 text-left transition ${
+                className={`border p-3 text-left transition ${
                   routingMode === 'DirectQuic'
-                    ? 'border-cyan-400/70 bg-cyan-950/30 shadow-md shadow-cyan-950/30'
-                    : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                    ? 'border-[#FF4F17] bg-[#181210]'
+                    : 'border-[#26262B] bg-[#0B0B0C] hover:border-[#3A3A44]'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-white">{t.studio.directQuic}</span>
-                  <Radio className={`h-4 w-4 ${routingMode === 'DirectQuic' ? 'text-cyan-400' : 'text-slate-600'}`} />
+                  <span className="font-mono text-xs font-bold text-[#F4F3EE]">{t.studio.directQuic}</span>
+                  <Radio
+                    className={`h-3.5 w-3.5 ${
+                      routingMode === 'DirectQuic' ? 'text-[#FF4F17]' : 'text-[#62615B]'
+                    }`}
+                  />
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{t.studio.directQuicDesc}</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#9E9C95]">{t.studio.directQuicDesc}</p>
               </button>
 
               <button
                 type="button"
                 onClick={() => setRoutingMode('BlindRelaySwarm')}
-                className={`rounded-xl border p-3.5 text-left transition ${
+                className={`border p-3 text-left transition ${
                   routingMode === 'BlindRelaySwarm'
-                    ? 'border-emerald-400/70 bg-emerald-950/25 shadow-md shadow-emerald-950/30'
-                    : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                    ? 'border-[#4ADE80] bg-[#0E1510]'
+                    : 'border-[#26262B] bg-[#0B0B0C] hover:border-[#3A3A44]'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-white">{t.studio.blindSwarm}</span>
-                  <Layers className={`h-4 w-4 ${routingMode === 'BlindRelaySwarm' ? 'text-emerald-400' : 'text-slate-600'}`} />
+                  <span className="font-mono text-xs font-bold text-[#F4F3EE]">{t.studio.blindSwarm}</span>
+                  <Layers
+                    className={`h-3.5 w-3.5 ${
+                      routingMode === 'BlindRelaySwarm' ? 'text-[#4ADE80]' : 'text-[#62615B]'
+                    }`}
+                  />
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{t.studio.blindSwarmDesc}</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#9E9C95]">{t.studio.blindSwarmDesc}</p>
               </button>
             </div>
 
-            {/* Reed-Solomon sliders */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  {t.studio.erasureTitle}
-                </span>
-                <span className="rounded-md border border-cyan-500/30 bg-cyan-950/40 px-2.5 py-0.5 font-mono text-xs font-bold text-cyan-300">
-                  RS({dataShards}, {parityShards}) → n = {totalShards}
-                </span>
-              </div>
-
+            <div className="instrument-subpanel p-3.5 space-y-3">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <div className="mb-1 flex justify-between text-xs">
-                    <span className="text-slate-400">{t.studio.dataShardsLabel}</span>
-                    <span className="font-mono font-bold text-cyan-300">{dataShards}</span>
+                  <div className="mb-2 flex justify-between font-mono text-[11px]">
+                    <span className="text-[#9E9C95]">{t.studio.dataShardsLabel}</span>
+                    <span className="font-bold text-[#F4F3EE]">{dataShards}</span>
                   </div>
                   <input
                     type="range"
@@ -308,88 +323,76 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
                     max={12}
                     value={dataShards}
                     onChange={(e) => setDataShards(Number(e.target.value))}
-                    className="w-full accent-cyan-400"
+                    className="hardware-slider"
                   />
                 </div>
 
                 <div>
-                  <div className="mb-1 flex justify-between text-xs">
-                    <span className="text-slate-400">{t.studio.parityShardsLabel}</span>
-                    <span className="font-mono font-bold text-emerald-300">{parityShards}</span>
+                  <div className="mb-2 flex justify-between font-mono text-[11px]">
+                    <span className="text-[#9E9C95]">{t.studio.parityShardsLabel}</span>
+                    <span className="font-bold text-[#4ADE80]">{parityShards}</span>
                   </div>
                   <input
                     type="range"
                     min={1}
                     max={8}
                     value={parityShards}
-                    onChange={(e) => {
-                      const nextM = Number(e.target.value);
-                      setParityShards(nextM);
-                    }}
-                    className="w-full accent-emerald-400"
+                    onChange={(e) => setParityShards(Number(e.target.value))}
+                    className="hardware-slider"
                   />
                 </div>
               </div>
 
-              <div
-                className={`mt-3 rounded-lg border px-3 py-2 text-xs ${
-                  routingMode === 'BlindRelaySwarm'
-                    ? 'border-emerald-500/30 bg-emerald-950/20 text-emerald-200'
-                    : 'border-slate-800 bg-slate-900/60 text-slate-400'
-                }`}
-              >
+              <div className="border-t border-[#26262B] pt-2.5 font-mono text-[11px] text-[#9E9C95]">
                 {routingMode === 'BlindRelaySwarm' ? faultToleranceText : t.studio.faultToleranceDirectNote}
               </div>
             </div>
           </div>
 
           {/* Escrow, Collateral & Fault Injection */}
-          <div className="cyber-card space-y-4 p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-white">
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              <span>{t.studio.escrowTitle}</span>
-            </div>
+          <div className="instrument-panel p-4 space-y-4">
+            <span className="instrument-label block">{t.studio.escrowTitle}</span>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block">
-                <span className="mb-1.5 block text-xs font-medium text-slate-400">{t.studio.escrowAmount}</span>
+                <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#9E9C95]">
+                  {t.studio.escrowAmount}
+                </span>
                 <input
                   type="number"
                   min={0}
                   step={50}
                   value={escrowAmount}
                   onChange={(e) => setEscrowAmount(Math.max(0, Number(e.target.value)))}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-cyan-400 focus:outline-none"
+                  className="w-full border border-[#26262B] bg-[#0B0B0C] px-3 py-2 font-mono text-sm text-[#F4F3EE] focus:border-[#FF4F17] focus:outline-none"
                 />
               </label>
 
               <label className="block">
-                <span className="mb-1.5 block text-xs font-medium text-slate-400">{t.studio.collateralAmount}</span>
+                <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-[#9E9C95]">
+                  {t.studio.collateralAmount}
+                </span>
                 <input
                   type="number"
                   min={0}
                   step={50}
                   value={collateralAmount}
                   onChange={(e) => setCollateralAmount(Math.max(0, Number(e.target.value)))}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-cyan-400 focus:outline-none"
+                  className="w-full border border-[#26262B] bg-[#0B0B0C] px-3 py-2 font-mono text-sm text-[#F4F3EE] focus:border-[#FF4F17] focus:outline-none"
                 />
               </label>
             </div>
 
-            <div className="rounded-xl border border-amber-500/25 bg-amber-950/15 p-4 space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+            <div className="instrument-subpanel p-3 space-y-3">
+              <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F59E0B]">
                 {t.studio.faultInjectionTitle}
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <div className="mb-1 flex items-center justify-between text-xs">
-                    <span className="text-slate-300">{t.studio.simulateCrashes}</span>
-                    <span
-                      className={`font-mono font-bold ${
-                        simulateCrashes > parityShards ? 'text-rose-400' : 'text-amber-300'
-                      }`}
-                    >
+                  <div className="mb-2 flex items-center justify-between font-mono text-[11px]">
+                    <span className="text-[#9E9C95]">{t.studio.simulateCrashes}</span>
+                    <span className={simulateCrashes > parityShards ? 'font-bold text-[#EF4444]' : 'font-bold text-[#F59E0B]'}>
                       {simulateCrashes} / 4
                     </span>
                   </div>
@@ -401,30 +404,32 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
                     disabled={routingMode !== 'BlindRelaySwarm'}
                     value={simulateCrashes}
                     onChange={(e) => setSimulateCrashes(Number(e.target.value))}
-                    className="w-full accent-amber-400 disabled:opacity-40"
+                    className="hardware-slider"
                   />
                 </div>
 
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
+                <label className="flex cursor-pointer items-start gap-2.5 border border-[#26262B] bg-[#0B0B0C] p-2.5">
                   <input
                     type="checkbox"
                     checked={corruptChunkTest}
                     onChange={(e) => setCorruptChunkTest(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-600 bg-slate-900 text-rose-500 focus:ring-rose-500"
+                    className="mt-0.5 h-3.5 w-3.5 accent-[#EF4444]"
                   />
                   <div>
-                    <div className="text-xs font-semibold text-rose-300">{t.studio.corruptChunkTest}</div>
-                    <div className="text-[11px] leading-snug text-slate-400">{t.studio.corruptChunkDesc}</div>
+                    <div className="font-mono text-[11px] font-semibold text-[#EF4444]">
+                      {t.studio.corruptChunkTest}
+                    </div>
+                    <div className="text-[10px] leading-snug text-[#9E9C95]">{t.studio.corruptChunkDesc}</div>
                   </div>
                 </label>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="submit"
                 disabled={!selectedFile || isSubmitting}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex flex-1 items-center justify-center gap-2 bg-[#FF4F17] px-5 py-3 font-mono text-xs font-bold uppercase tracking-wider text-[#0B0B0C] transition hover:bg-[#FF6333] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                 <span>{isSubmitting ? t.studio.startingTransfer : t.studio.startTransferBtn}</span>
@@ -435,17 +440,17 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
                   <button
                     type="button"
                     onClick={handleDownloadZkp}
-                    className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/50 bg-emerald-950/40 px-4 py-3 text-xs font-bold text-emerald-300 transition hover:bg-emerald-900/50"
+                    className="inline-flex items-center gap-1.5 border border-[#4ADE80]/50 bg-[#0D1410] px-3.5 py-3 font-mono text-[11px] font-semibold text-[#4ADE80] transition hover:bg-[#132018]"
                   >
-                    <Download className="h-4 w-4" />
+                    <Download className="h-3.5 w-3.5" />
                     <span>{t.studio.downloadZkpBtn}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenZkpInAuditor(systemState.zkp_certificate!)}
-                    className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-950/30 px-4 py-3 text-xs font-bold text-cyan-300 transition hover:bg-cyan-900/40"
+                    className="inline-flex items-center gap-1.5 border border-[#34343C] bg-[#17171A] px-3.5 py-3 font-mono text-[11px] font-semibold text-[#F4F3EE] transition hover:border-[#FF4F17]"
                   >
-                    <FileSearch className="h-4 w-4" />
+                    <FileSearch className="h-3.5 w-3.5" />
                     <span>{t.studio.inspectZkpBtn}</span>
                   </button>
                 </>
@@ -454,15 +459,12 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
           </div>
         </form>
 
-        {/* Right Column: 8-Step Atomic Delivery Timeline */}
-        <div className="cyber-card flex flex-col p-5 xl:col-span-6">
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-slate-800 pb-4">
+        {/* Right Column: 8-Step Atomic Delivery Pipeline */}
+        <div className="instrument-panel flex flex-col p-4 xl:col-span-6">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-[#26262B] pb-3">
             <div>
-              <div className="flex items-center gap-2 text-base font-bold text-white">
-                <Cpu className="h-4 w-4 text-cyan-400" />
-                <span>{t.studio.timelineTitle}</span>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-400">{t.studio.timelineSubtitle}</p>
+              <div className="instrument-label text-[#F4F3EE]">{t.studio.timelineTitle}</div>
+              <p className="mt-0.5 text-[11px] text-[#9E9C95]">{t.studio.timelineSubtitle}</p>
             </div>
             {systemState.session?.c_transfer && (
               <HashBadge
@@ -475,7 +477,7 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
             )}
           </div>
 
-          <div className="relative space-y-3">
+          <div className="divide-y divide-[#232328] border border-[#232328] bg-[#0B0B0C]">
             {systemState.timeline.map((stepItem, idx) => {
               const stepMeta = t.studio.steps[idx] ?? {
                 title: `Step ${stepItem.step}`,
@@ -490,43 +492,53 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
               return (
                 <div
                   key={stepItem.step}
-                  className={`relative rounded-xl border p-3.5 transition ${
+                  className={`relative px-3.5 py-3 transition ${
                     isDone
-                      ? 'border-emerald-500/35 bg-emerald-950/15'
+                      ? 'bg-[#0D110E]'
                       : isActive
-                        ? 'border-cyan-400/60 bg-cyan-950/25 shadow-md shadow-cyan-950/30'
+                        ? 'bg-[#171210]'
                         : isFailed
-                          ? 'border-rose-500/50 bg-rose-950/25'
-                          : 'border-slate-800/90 bg-slate-950/60'
+                          ? 'bg-[#160C0D]'
+                          : 'bg-[#0B0B0C]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3">
-                      <div className="mt-0.5 shrink-0">
+                      <div
+                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center border font-mono text-[10px] font-bold ${
+                          isDone
+                            ? 'border-[#4ADE80]/50 bg-[#0D1410] text-[#4ADE80]'
+                            : isActive
+                              ? 'border-[#FF4F17] bg-[#1D120E] text-[#FF4F17]'
+                              : isFailed
+                                ? 'border-[#EF4444] bg-[#1B0D0F] text-[#EF4444]'
+                                : 'border-[#26262B] bg-[#111113] text-[#62615B]'
+                        }`}
+                      >
                         {isDone ? (
-                          <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                          <Check className="h-3 w-3" />
                         ) : isActive ? (
-                          <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />
+                          <Loader2 className="h-3 w-3 animate-spin" />
                         ) : isFailed ? (
-                          <XCircle className="h-5 w-5 text-rose-400" />
+                          <X className="h-3 w-3" />
                         ) : (
-                          <div className="flex h-5 w-5 items-center justify-center rounded-full border border-slate-700 font-mono text-[10px] text-slate-500">
-                            {stepItem.step}
-                          </div>
+                          String(stepItem.step).padStart(2, '0')
                         )}
                       </div>
 
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-semibold text-white">{stepMeta.title}</span>
+                          <span className="font-display text-xs font-semibold text-[#F4F3EE]">
+                            {stepMeta.title}
+                          </span>
                           <TooltipInfo text={stepMeta.tooltip} />
                         </div>
-                        <div className="mt-0.5 font-mono text-xs text-cyan-300/90">{stepMeta.subtitle}</div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[#9E9C95]">{stepMeta.subtitle}</div>
                         {stepItem.detail && (
-                          <p className="mt-1 text-xs text-slate-300">{stepItem.detail}</p>
+                          <p className="mt-1 text-[11px] text-[#F4F3EE]/85">{stepItem.detail}</p>
                         )}
                         {stepItem.artifact_value && (
-                          <div className="mt-2">
+                          <div className="mt-1.5">
                             <HashBadge
                               label={stepItem.artifact_label ?? 'Digest'}
                               value={stepItem.artifact_value}
@@ -539,16 +551,16 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 flex-col items-end gap-1">
+                    <div className="flex shrink-0 flex-col items-end gap-1 font-mono">
                       <span
-                        className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                        className={`border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
                           isDone
-                            ? 'bg-emerald-500/15 text-emerald-300'
+                            ? 'border-[#4ADE80]/30 text-[#4ADE80]'
                             : isActive
-                              ? 'bg-cyan-500/20 text-cyan-300'
+                              ? 'border-[#FF4F17]/50 text-[#FF4F17]'
                               : isFailed
-                                ? 'bg-rose-500/20 text-rose-300'
-                                : 'bg-slate-800/80 text-slate-400'
+                                ? 'border-[#EF4444]/50 text-[#EF4444]'
+                                : 'border-[#26262B] text-[#62615B]'
                         }`}
                       >
                         {isDone
@@ -560,7 +572,7 @@ export const Tab1TransferStudio: React.FC<Tab1Props> = ({
                               : t.common.pending}
                       </span>
                       {typeof stepItem.duration_ms === 'number' && (
-                        <span className="font-mono text-[10px] text-slate-500">{stepItem.duration_ms} ms</span>
+                        <span className="text-[10px] text-[#62615B]">{stepItem.duration_ms} ms</span>
                       )}
                     </div>
                   </div>

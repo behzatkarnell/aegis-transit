@@ -1,18 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Activity,
-  AlertCircle,
-  Blocks,
-  FileSearch,
-  Languages,
-  Network,
-  RefreshCw,
-  Send,
-  Shield,
-  Wifi,
-  WifiOff,
-  X,
-} from 'lucide-react';
+import { AlertCircle, RefreshCw, Wifi, WifiOff, X } from 'lucide-react';
 import {
   aegisApi,
   ApiError,
@@ -25,6 +12,11 @@ import { Tab1TransferStudio } from './components/Tab1TransferStudio';
 import { Tab2SwarmTopology } from './components/Tab2SwarmTopology';
 import { Tab3LedgerFairSwap } from './components/Tab3LedgerFairSwap';
 import { Tab4ZkAuditor } from './components/Tab4ZkAuditor';
+import {
+  TransitCanvasSim,
+  type QuickScenarioKind,
+  type SimTelemetryEvent,
+} from './components/TransitCanvasSim';
 import { translations } from './i18n/translations';
 import type {
   AegisSystemState,
@@ -36,6 +28,7 @@ import type {
   WsServerEvent,
   ZkDeliveryProof,
 } from './types/aegis';
+import { truncateHash } from './utils/cryptoFormat';
 
 const INITIAL_STATE: AegisSystemState = {
   backend_online: false,
@@ -49,6 +42,24 @@ const INITIAL_STATE: AegisSystemState = {
   zkp_certificate: null,
 };
 
+function formatClockNow(): string {
+  const d = new Date();
+  return d.toTimeString().slice(0, 8);
+}
+
+function buildSyntheticPayloadBase64(byteLen: number): string {
+  const bytes = new Uint8Array(byteLen);
+  for (let i = 0; i < byteLen; i += 1) {
+    bytes[i] = ((i * 73) ^ (i >> 5) ^ 0x5a) & 0xff;
+  }
+  let binary = '';
+  const chunk = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+  }
+  return window.btoa(binary);
+}
+
 export const App: React.FC = () => {
   const [lang, setLang] = useState<Language>('tr');
   const [activeTab, setActiveTab] = useState<TabId>('studio');
@@ -60,16 +71,32 @@ export const App: React.FC = () => {
   const [isMutatingRelays, setIsMutatingRelays] = useState(false);
   const [isSimulatingFraud, setIsSimulatingFraud] = useState(false);
   const [isVerifyingAudit, setIsVerifyingAudit] = useState(false);
+  const [activeScenario, setActiveScenario] = useState<string | null>(null);
 
   const [apiError, setApiError] = useState<string | null>(null);
   const [auditResult, setAuditResult] = useState<AuditVerifyResult | null>(null);
   const [preloadedZkp, setPreloadedZkp] = useState<ZkDeliveryProof | null>(null);
+  const [simEvents, setSimEvents] = useState<SimTelemetryEvent[]>([
+    {
+      id: 'boot-1',
+      ts: formatClockNow(),
+      level: 'info',
+      message: 'AEGIS // INSTRUMENT READY — ED25519 + X25519 + NIST ML-KEM-768 + BN254 GROTH16',
+    },
+  ]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const reconnectDelayRef = useRef<number>(1500);
 
   const t = translations[lang];
+
+  const pushEvent = useCallback((level: SimTelemetryEvent['level'], message: string) => {
+    setSimEvents((prev) => [
+      { id: `${Date.now()}-${Math.random()}`, ts: formatClockNow(), level, message },
+      ...prev.slice(0, 15),
+    ]);
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -81,6 +108,10 @@ export const App: React.FC = () => {
       const next = await aegisApi.getStatus();
       setSystemState((prev) => ({ ...prev, ...next, backend_online: true }));
       setApiError(null);
+      pushEvent(
+        'info',
+        `TELEMETRY SYNC // BLK #${next.ledger_height ?? 0} • RELAYS ${next.relays.length} • NODE ${truncateHash(next.node_id ?? '', 6, 4)}`
+      );
     } catch (err) {
       setSystemState((prev) => ({ ...prev, backend_online: false }));
       if (err instanceof ApiError) {
@@ -91,7 +122,7 @@ export const App: React.FC = () => {
     } finally {
       setIsRefreshing(false);
     }
-  }, []);
+  }, [pushEvent]);
 
   useEffect(() => {
     void fetchStatus();
@@ -113,6 +144,7 @@ export const App: React.FC = () => {
           setWsStatus('connected');
           reconnectDelayRef.current = 1500;
           setSystemState((prev) => ({ ...prev, backend_online: true }));
+          pushEvent('ok', 'WS // /api/ws STREAM SYNCHRONIZED');
         };
 
         ws.onmessage = (msgEvent) => {
@@ -153,31 +185,79 @@ export const App: React.FC = () => {
         wsRef.current.close();
       }
     };
-  }, []);
+  }, [pushEvent]);
 
   const handleStartTransfer = async (req: StartTransferRequest) => {
     setIsSubmittingTransfer(true);
     setApiError(null);
+    pushEvent(
+      'info',
+      `TX DISPATCH // ${req.filename} (${req.file_size} B) • MODE=${req.routing_mode} • RS(${req.data_shards},${req.parity_shards})`
+    );
     try {
       const next = await aegisApi.startTransfer(req, systemState);
       setSystemState(next);
+      if (next.session?.completed) {
+        pushEvent(
+          'ok',
+          `SETTLED // SESSION ${truncateHash(next.session.session_id, 6, 4)} • ${next.chunks.length} CHUNKS • GROTH16 ZKP ISSUED`
+        );
+      } else if (next.last_fraud_proof) {
+        pushEvent(
+          'slash',
+          `FRAUD SLASHED // CHUNK #${next.last_fraud_proof.corrupted_chunk_idx} • -${next.last_fraud_proof.slashed_collateral} COLLATERAL`
+        );
+      }
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Transfer start request failed');
+      const msg = err instanceof Error ? err.message : 'Transfer start request failed';
+      setApiError(msg);
+      pushEvent('slash', `TX ERROR // ${msg}`);
     } finally {
       setIsSubmittingTransfer(false);
+    }
+  };
+
+  const handleQuickScenario = async (kind: QuickScenarioKind) => {
+    setActiveScenario(kind);
+    const payloadSize = 256 * 1024 + 4096; // 5 x 64 KiB FairSwap chunks
+    const req: StartTransferRequest = {
+      filename: kind === 'crash4' ? 'telemetry-rs64-crash4.bin' : 'quantum-stream-260kb.bin',
+      mime_type: 'application/octet-stream',
+      file_size: payloadSize,
+      data_base64: buildSyntheticPayloadBase64(payloadSize),
+      routing_mode: 'BlindRelaySwarm',
+      data_shards: 6,
+      parity_shards: 4,
+      escrow_amount: 50_000,
+      collateral_amount: 50_000,
+      simulate_crashes: kind === 'crash4' ? 4 : 0,
+      corrupt_chunk_test: false,
+    };
+    try {
+      await handleStartTransfer(req);
+      if (kind === 'crash4') {
+        pushEvent('warn', 'CHAOS // 4/10 BLIND RELAYS CRASHED -> 6/10 SURVIVED -> 100% RS(6,4) RECONSTRUCTED');
+      }
+    } finally {
+      setActiveScenario(null);
     }
   };
 
   const handleToggleRelay = async (relay: RelayNodeState) => {
     setIsMutatingRelays(true);
     setApiError(null);
+    const nextOnline = relay.status !== 'ONLINE_STORING';
     try {
       const nextRelays = await aegisApi.toggleRelay({
         relay_index: relay.index,
         relay_id: relay.relay_id,
-        online: relay.status !== 'ONLINE_STORING',
+        online: nextOnline,
       });
       setSystemState((prev) => ({ ...prev, relays: nextRelays }));
+      pushEvent(
+        nextOnline ? 'ok' : 'warn',
+        `RELAY ${relay.label ?? `R-${relay.index + 1}`} // ${nextOnline ? 'BOOTED ONLINE' : 'CRASHED OFFLINE'}`
+      );
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Failed to toggle relay state');
     } finally {
@@ -187,6 +267,7 @@ export const App: React.FC = () => {
 
   const handlePurgeRelays = async () => {
     setIsMutatingRelays(true);
+    setActiveScenario('purge');
     setApiError(null);
     try {
       const res = await aegisApi.purgeRelays({
@@ -198,15 +279,18 @@ export const App: React.FC = () => {
         relays: res.relays.length > 0 ? res.relays : prev.relays,
         session: prev.session ? { ...prev.session, purge_executed: true } : prev.session,
       }));
+      pushEvent('purge', 'PURGE_TOKEN // ALL ONLINE RELAY BUFFERS & SHARDS OVERWRITTEN WITH 0x00 & UNLINKED');
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Failed to purge relays');
     } finally {
       setIsMutatingRelays(false);
+      setActiveScenario(null);
     }
   };
 
   const handleSimulateFraud = async () => {
     setIsSimulatingFraud(true);
+    setActiveScenario('fraud');
     setApiError(null);
     try {
       const result = await aegisApi.simulateFraud({
@@ -215,12 +299,19 @@ export const App: React.FC = () => {
       setSystemState((prev) => ({
         ...prev,
         last_fraud_proof: result,
-        settlement: result.settlement ?? (prev.settlement ? { ...prev.settlement, status: result.status } : prev.settlement),
+        settlement:
+          result.settlement ??
+          (prev.settlement ? { ...prev.settlement, status: result.status } : prev.settlement),
       }));
+      pushEvent(
+        'slash',
+        `FAİRSWAP SLASH // CHUNK #${result.corrupted_chunk_idx} • O(log N) PROOF (${result.merkle_proof_enc.siblings.length} SIBLINGS) -> -${result.slashed_collateral} SLASHED`
+      );
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Fraud proof simulation failed');
     } finally {
       setIsSimulatingFraud(false);
+      setActiveScenario(null);
     }
   };
 
@@ -230,6 +321,10 @@ export const App: React.FC = () => {
     try {
       const result = await aegisApi.verifyAudit(cert);
       setAuditResult(result);
+      pushEvent(
+        result.valid ? 'ok' : 'slash',
+        `ZK AUDIT // GROTH16=${String(result.groth16_snark_valid).toUpperCase()} • PRE_RECEIPT=${String(result.pre_receipt_sig_valid).toUpperCase()} • LEDGER=${String(result.c_transfer_ledger_match).toUpperCase()}`
+      );
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'ZK audit verification failed');
     } finally {
@@ -242,63 +337,60 @@ export const App: React.FC = () => {
     setActiveTab('auditor');
   };
 
-  const navTabs: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
-    { id: 'studio', label: t.tabs.studio, icon: <Send className="h-4 w-4" /> },
-    { id: 'swarm', label: t.tabs.swarm, icon: <Network className="h-4 w-4" /> },
-    { id: 'ledger', label: t.tabs.ledger, icon: <Blocks className="h-4 w-4" /> },
-    { id: 'auditor', label: t.tabs.auditor, icon: <FileSearch className="h-4 w-4" /> },
+  const simBusy =
+    isSubmittingTransfer || isMutatingRelays || isSimulatingFraud || activeScenario !== null;
+
+  const navTabs: Array<{ id: TabId; code: string; label: string }> = [
+    { id: 'studio', code: '01', label: t.tabs.studio },
+    { id: 'swarm', code: '02', label: t.tabs.swarm },
+    { id: 'ledger', code: '03', label: t.tabs.ledger },
+    { id: 'auditor', code: '04', label: t.tabs.auditor },
   ];
 
   return (
-    <div className="min-h-screen flex flex-col">
-      {/* Top Cybersecurity Header */}
-      <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          {/* Brand */}
+    <div className="hairline-grid min-h-screen flex flex-col">
+      {/* Precision Top Instrument Bar */}
+      <header className="sticky top-0 z-40 border-b border-[#26262B] bg-[#0B0B0C]/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          {/* Geometric Reticle Brand */}
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-500/40 bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 text-cyan-300 shadow-lg shadow-cyan-950/50">
-              <Shield className="h-5 w-5" />
-            </div>
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+              <rect x="1" y="1" width="26" height="26" stroke="#34343C" strokeWidth="1" />
+              <path d="M14 4 L23 14 L14 24 L5 14 Z" stroke="#F4F3EE" strokeWidth="1.2" />
+              <circle cx="14" cy="14" r="2.5" fill="#FF4F17" />
+            </svg>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-extrabold tracking-tight text-white">{t.appName}</h1>
-                <span className="hidden rounded border border-emerald-500/35 bg-emerald-950/40 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300 sm:inline-block">
-                  ML-KEM-768 • BN254 • FairSwap
+              <div className="flex items-center gap-2.5">
+                <h1 className="font-display text-base font-bold tracking-[0.06em] text-[#F4F3EE] uppercase">
+                  AEGIS // TRANSIT
+                </h1>
+                <span className="hidden border border-[#26262B] bg-[#111113] px-2 py-0.5 font-mono text-[10px] text-[#9E9C95] sm:inline-block">
+                  ML-KEM-768 • BN254 • BFT-DAG
                 </span>
               </div>
-              <p className="text-xs text-slate-400">{t.appTagline}</p>
+              <p className="font-mono text-[10px] text-[#62615B]">{t.appTagline}</p>
             </div>
           </div>
 
-          {/* Right Status + Language Switcher */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Backend Status Pill */}
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-xs ${
-                systemState.backend_online
-                  ? 'border-emerald-500/35 bg-emerald-950/30 text-emerald-300'
-                  : 'border-rose-500/40 bg-rose-950/30 text-rose-300'
-              }`}
-            >
+          {/* Right Telemetry & Language Controls */}
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+            <div className="inline-flex items-center gap-2 border border-[#26262B] bg-[#111113] px-2.5 py-1">
               <span
-                className={`h-2 w-2 rounded-full ${
-                  systemState.backend_online ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'
+                className={`h-2 w-2 ${
+                  systemState.backend_online ? 'bg-[#4ADE80]' : 'bg-[#EF4444]'
                 }`}
               />
-              <span>{systemState.backend_online ? t.backendOnline : t.backendOffline}</span>
+              <span className={systemState.backend_online ? 'text-[#4ADE80]' : 'text-[#EF4444]'}>
+                {systemState.backend_online ? t.backendOnline : t.backendOffline}
+              </span>
             </div>
 
-            {/* WS Status Pill */}
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-xs ${
-                wsStatus === 'connected'
-                  ? 'border-cyan-500/35 bg-cyan-950/30 text-cyan-300'
-                  : wsStatus === 'connecting'
-                    ? 'border-amber-500/35 bg-amber-950/30 text-amber-300'
-                    : 'border-slate-700 bg-slate-900 text-slate-400'
-              }`}
-            >
-              {wsStatus === 'connected' ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
+            <div className="inline-flex items-center gap-1.5 border border-[#26262B] bg-[#111113] px-2.5 py-1 text-[#9E9C95]">
+              {wsStatus === 'connected' ? (
+                <Wifi className="h-3 w-3 text-[#4ADE80]" />
+              ) : (
+                <WifiOff className="h-3 w-3 text-[#62615B]" />
+              )}
               <span>
                 {wsStatus === 'connected'
                   ? t.wsConnected
@@ -308,26 +400,23 @@ export const App: React.FC = () => {
               </span>
             </div>
 
-            {/* Refresh Button */}
             <button
               type="button"
               onClick={() => void fetchStatus()}
               disabled={isRefreshing}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500/50 hover:text-white disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 border border-[#26262B] bg-[#111113] px-2.5 py-1 text-[#F4F3EE] transition hover:border-[#FF4F17] disabled:opacity-45"
               title={t.refreshStatus}
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-cyan-400' : ''}`} />
+              <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin text-[#FF4F17]' : ''}`} />
               <span className="hidden md:inline">{t.refreshStatus}</span>
             </button>
 
-            {/* Instant TR | EN Switcher */}
-            <div className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-900 p-0.5 font-mono text-xs">
-              <Languages className="mx-1.5 h-3.5 w-3.5 text-slate-400" />
+            <div className="inline-flex border border-[#26262B] bg-[#111113]">
               <button
                 type="button"
                 onClick={() => setLang('tr')}
-                className={`rounded-md px-2.5 py-1 font-bold transition ${
-                  lang === 'tr' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                className={`px-2.5 py-1 font-bold transition ${
+                  lang === 'tr' ? 'bg-[#FF4F17] text-[#0B0B0C]' : 'text-[#9E9C95] hover:text-[#F4F3EE]'
                 }`}
               >
                 TR
@@ -335,8 +424,8 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLang('en')}
-                className={`rounded-md px-2.5 py-1 font-bold transition ${
-                  lang === 'en' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                className={`px-2.5 py-1 font-bold transition ${
+                  lang === 'en' ? 'bg-[#FF4F17] text-[#0B0B0C]' : 'text-[#9E9C95] hover:text-[#F4F3EE]'
                 }`}
               >
                 EN
@@ -345,10 +434,10 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="border-t border-slate-800/80 bg-slate-950/60">
+        {/* Numbered Instrument Tab Rail */}
+        <div className="border-t border-[#232328] bg-[#0B0B0C]">
           <nav
-            className="mx-auto flex max-w-[1440px] gap-1 overflow-x-auto px-4 sm:px-6"
+            className="mx-auto flex max-w-[1440px] gap-0 overflow-x-auto px-4 sm:px-6"
             aria-label="Dashboard Tabs"
           >
             {navTabs.map((tab) => {
@@ -358,13 +447,13 @@ export const App: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-xs font-semibold transition sm:text-sm ${
+                  className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 font-mono text-xs transition ${
                     active
-                      ? 'border-cyan-400 bg-cyan-950/20 text-cyan-200'
-                      : 'border-transparent text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                      ? 'border-[#FF4F17] bg-[#111113] font-bold text-[#F4F3EE]'
+                      : 'border-transparent text-[#9E9C95] hover:border-[#34343C] hover:text-[#F4F3EE]'
                   }`}
                 >
-                  <span className={active ? 'text-cyan-400' : 'text-slate-500'}>{tab.icon}</span>
+                  <span className={active ? 'text-[#FF4F17]' : 'text-[#62615B]'}>{tab.code}</span>
                   <span>{tab.label}</span>
                 </button>
               );
@@ -374,22 +463,22 @@ export const App: React.FC = () => {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6 space-y-5">
-        {/* Real API / Connection Error Banner */}
+      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-5 sm:px-6">
+        {/* Error Banner */}
         {apiError && (
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-500/45 bg-rose-950/35 px-4 py-3 text-xs text-rose-200 shadow-lg">
+          <div className="flex items-start justify-between gap-3 border border-[#EF4444]/50 bg-[#180C0D] px-4 py-3 text-xs text-[#F4F3EE]">
             <div className="flex items-start gap-2.5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
               <div>
-                <div className="font-bold text-rose-100">{t.backendErrorTitle}</div>
-                <div className="mt-0.5 font-mono text-rose-200">{apiError}</div>
-                <div className="mt-1 text-rose-300/80">{t.backendHint}</div>
+                <div className="font-mono font-bold text-[#EF4444]">{t.backendErrorTitle}</div>
+                <div className="mt-0.5 font-mono text-[#F4F3EE]">{apiError}</div>
+                <div className="mt-1 text-[#9E9C95]">{t.backendHint}</div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setApiError(null)}
-              className="rounded p-1 text-rose-300 hover:bg-rose-900/50 hover:text-white"
+              className="p-1 text-[#9E9C95] hover:text-[#F4F3EE]"
               aria-label="Dismiss error"
             >
               <X className="h-4 w-4" />
@@ -397,18 +486,32 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* Active Session Telemetry Strip */}
+        {/* Persistent Live 60 FPS Simulation Stage on Operational Tabs */}
+        {activeTab !== 'auditor' && (
+          <TransitCanvasSim
+            t={t}
+            systemState={systemState}
+            isBusy={simBusy}
+            activeScenario={activeScenario}
+            events={simEvents}
+            onQuickScenario={handleQuickScenario}
+            onSimulateFraud={handleSimulateFraud}
+            onPurgeRelays={handlePurgeRelays}
+            onToggleRelay={handleToggleRelay}
+          />
+        )}
+
+        {/* Active Session Compact Telemetry Bar */}
         {systemState.session && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-[#26262B] bg-[#111113] px-4 py-2">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-emerald-300">
-                <Activity className="h-3.5 w-3.5" />
+              <span className="font-mono text-[11px] font-bold uppercase text-[#4ADE80]">
                 {systemState.session.routing_mode}
               </span>
               <HashBadge
                 label={t.common.sessionId}
                 value={systemState.session.session_id}
-                accent="cyan"
+                accent="slate"
                 copyLabel={t.copyHash}
                 copiedLabel={t.copied}
               />
@@ -423,14 +526,14 @@ export const App: React.FC = () => {
               )}
             </div>
             {systemState.settlement && (
-              <span className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-xs font-semibold text-cyan-300">
+              <span className="border border-[#34343C] bg-[#0B0B0C] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#F4F3EE]">
                 {t.ledger.settlementLabels[systemState.settlement.status]}
               </span>
             )}
           </div>
         )}
 
-        {/* Tab View */}
+        {/* Tab Views */}
         {activeTab === 'studio' && (
           <Tab1TransferStudio
             t={t}

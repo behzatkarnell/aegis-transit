@@ -12,18 +12,18 @@ interface HashBadgeProps {
 }
 
 const ACCENT_CLASSES: Record<NonNullable<HashBadgeProps['accent']>, string> = {
-  cyan: 'border-cyan-500/30 bg-cyan-950/30 text-cyan-300',
-  emerald: 'border-emerald-500/30 bg-emerald-950/30 text-emerald-300',
-  amber: 'border-amber-500/30 bg-amber-950/30 text-amber-300',
-  rose: 'border-rose-500/30 bg-rose-950/30 text-rose-300',
-  slate: 'border-slate-700/80 bg-slate-950/80 text-slate-300',
+  cyan: 'border-[#34343C] bg-[#0B0B0C] text-[#F4F3EE]',
+  emerald: 'border-[#4ADE80]/35 bg-[#0D1410] text-[#4ADE80]',
+  amber: 'border-[#F59E0B]/35 bg-[#16120B] text-[#F59E0B]',
+  rose: 'border-[#EF4444]/40 bg-[#180C0D] text-[#EF4444]',
+  slate: 'border-[#26262B] bg-[#0B0B0C] text-[#9E9C95]',
 };
 
 export const HashBadge: React.FC<HashBadgeProps> = ({
   label,
   value,
   full = false,
-  accent = 'cyan',
+  accent = 'slate',
   copyLabel = 'Copy',
   copiedLabel = 'Copied',
 }) => {
@@ -35,28 +35,32 @@ export const HashBadge: React.FC<HashBadgeProps> = ({
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      window.setTimeout(() => setCopied(false), 1400);
     } catch {
-      // Clipboard API unavailable in restricted context
+      // Clipboard API unavailable
     }
   };
 
   return (
     <div
-      className={`inline-flex max-w-full items-center gap-2 rounded-lg border px-2.5 py-1 font-mono text-xs ${ACCENT_CLASSES[accent]}`}
+      className={`inline-flex max-w-full items-center gap-2 rounded-[2px] border px-2 py-1 font-mono text-[11px] ${ACCENT_CLASSES[accent]}`}
       title={value ?? undefined}
     >
-      {label && <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{label}:</span>}
+      {label && (
+        <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#62615B]">
+          {label}:
+        </span>
+      )}
       <span className={full ? 'break-all' : 'truncate'}>{display}</span>
       {value && (
         <button
           type="button"
           onClick={handleCopy}
-          className="ml-0.5 inline-flex items-center rounded p-0.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+          className="ml-0.5 inline-flex items-center rounded-[2px] p-0.5 text-[#62615B] transition hover:bg-[#1E1E22] hover:text-[#F4F3EE]"
           title={copied ? copiedLabel : copyLabel}
           aria-label={copied ? copiedLabel : copyLabel}
         >
-          {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied ? <Check className="h-3 w-3 text-[#4ADE80]" /> : <Copy className="h-3 w-3" />}
         </button>
       )}
     </div>
