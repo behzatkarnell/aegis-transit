@@ -225,8 +225,8 @@ export const NetworkCanvas: React.FC<NetworkCanvasProps> = ({
     if (sessSig && sessSig !== lastSessionSigRef.current) {
       lastSessionSigRef.current = sessSig;
       const relays = systemState.relays.length > 0 ? systemState.relays : buildFallbackRelays();
-      const online = relays.filter((r) => r.status === 'ONLINE_STORING');
-      const pool = online.length > 0 ? online : relays;
+      const alive = relays.filter((r) => r.status !== 'OFFLINE_CRASHED');
+      const pool = alive.length > 0 ? alive : relays;
       const kind: 'ok' | 'err' = sess?.error ? 'err' : 'ok';
 
       for (let i = 0; i < 18; i += 1) {
@@ -545,7 +545,7 @@ export const NetworkCanvas: React.FC<NetworkCanvasProps> = ({
       ctx.stroke();
 
       ctx.fillStyle = pal.text;
-      ctx.font = '600 12px "Inter", system-ui, sans-serif';
+      ctx.font = '600 12px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(senderLabel, senderX, centerY + 0.5);
@@ -587,7 +587,7 @@ export const NetworkCanvas: React.FC<NetworkCanvasProps> = ({
         ctx.restore();
 
         ctx.fillStyle = isOffline ? pal.muted : pal.text;
-        ctx.font = '600 11px "JetBrains Mono", monospace';
+        ctx.font = '600 11px "IBM Plex Mono", ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(`R${relay.index + 1}`, x, y + 0.5);
@@ -624,7 +624,7 @@ export const NetworkCanvas: React.FC<NetworkCanvasProps> = ({
       ctx.stroke();
 
       ctx.fillStyle = pal.text;
-      ctx.font = '600 12px "Inter", system-ui, sans-serif';
+      ctx.font = '600 12px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(receiverLabel, receiverX, centerY + 0.5);
@@ -674,6 +674,7 @@ export const NetworkCanvas: React.FC<NetworkCanvasProps> = ({
   };
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (stateRef.current.relays.length === 0) return;
     const hit = findRelayAt(e.clientX, e.clientY);
     if (!hit) return;
 

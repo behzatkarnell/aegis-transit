@@ -131,10 +131,12 @@ export const App: React.FC = () => {
       id: 'boot-1',
       ts: formatClockNow(),
       level: 'info',
-      message: 'AegisTransit ready — ML-KEM-768, FairSwap & Groth16 BN254',
+      message: 'AegisTransit hazır — ML-KEM-768, FairSwap & Groth16 BN254',
     },
   ]);
 
+  const langRef = useRef<Language>(lang);
+  langRef.current = lang;
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const reconnectDelayRef = useRef<number>(1500);
@@ -172,7 +174,9 @@ export const App: React.FC = () => {
       setApiError(null);
       pushEvent(
         'info',
-        `Status synced · Block #${next.ledger_height ?? 0} · ${next.relays.length} relays`
+        langRef.current === 'tr'
+          ? `Durum senkronize edildi · Blok #${next.ledger_height ?? 0} · ${next.relays.length} röle`
+          : `Status synced · Block #${next.ledger_height ?? 0} · ${next.relays.length} relays`
       );
     } catch (err) {
       setSystemState((prev) => ({ ...prev, backend_online: false }));
@@ -206,7 +210,12 @@ export const App: React.FC = () => {
           setWsStatus('connected');
           reconnectDelayRef.current = 1500;
           setSystemState((prev) => ({ ...prev, backend_online: true }));
-          pushEvent('ok', 'WebSocket telemetry stream connected (/api/ws)');
+          pushEvent(
+            'ok',
+            langRef.current === 'tr'
+              ? 'Canlı telemetri akışı bağlandı (/api/ws)'
+              : 'WebSocket telemetry stream connected (/api/ws)'
+          );
         };
 
         ws.onmessage = (msgEvent) => {
@@ -254,7 +263,9 @@ export const App: React.FC = () => {
     setApiError(null);
     pushEvent(
       'info',
-      `Starting transfer: ${req.filename} (${req.file_size} B, ${req.routing_mode})`
+      langRef.current === 'tr'
+        ? `Aktarım başlatılıyor: ${req.filename} (${req.file_size} B)`
+        : `Starting transfer: ${req.filename} (${req.file_size} B, ${req.routing_mode})`
     );
     try {
       const next = await aegisApi.startTransfer(req, systemState);
@@ -262,18 +273,22 @@ export const App: React.FC = () => {
       if (next.session?.completed) {
         pushEvent(
           'ok',
-          `Transfer settled · Session ${truncateHash(next.session.session_id, 6, 4)} · ${next.chunks.length} chunks`
+          langRef.current === 'tr'
+            ? `Aktarım tamamlandı · Oturum ${truncateHash(next.session.session_id, 6, 4)} · ${next.chunks.length} parça`
+            : `Transfer settled · Session ${truncateHash(next.session.session_id, 6, 4)} · ${next.chunks.length} chunks`
         );
       } else if (next.last_fraud_proof) {
         pushEvent(
           'slash',
-          `Fraud slashed on chunk #${next.last_fraud_proof.corrupted_chunk_idx} (-${next.last_fraud_proof.slashed_collateral})`
+          langRef.current === 'tr'
+            ? `Bozuk parça #${next.last_fraud_proof.corrupted_chunk_idx} yakalandı (-${next.last_fraud_proof.slashed_collateral})`
+            : `Fraud slashed on chunk #${next.last_fraud_proof.corrupted_chunk_idx} (-${next.last_fraud_proof.slashed_collateral})`
         );
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Transfer start request failed';
       setApiError(msg);
-      pushEvent('slash', `Transfer error: ${msg}`);
+      pushEvent('slash', langRef.current === 'tr' ? `Aktarım hatası: ${msg}` : `Transfer error: ${msg}`);
     } finally {
       setIsSubmittingTransfer(false);
     }
@@ -298,7 +313,12 @@ export const App: React.FC = () => {
     try {
       await handleStartTransfer(req);
       if (kind === 'crash4') {
-        pushEvent('warn', '4/10 relays simulated offline — reconstructed via RS(6, 4)');
+        pushEvent(
+          'warn',
+          langRef.current === 'tr'
+            ? '4/10 röle çevrimdışı bırakıldı — RS(6, 4) ile eksiksiz kurtarıldı'
+            : '4/10 relays simulated offline — reconstructed via RS(6, 4)'
+        );
       }
     } finally {
       setActiveScenario(null);
@@ -318,7 +338,9 @@ export const App: React.FC = () => {
       setSystemState((prev) => ({ ...prev, relays: nextRelays }));
       pushEvent(
         nextOnline ? 'ok' : 'warn',
-        `Relay R${relay.index + 1} switched ${nextOnline ? 'online' : 'offline'}`
+        langRef.current === 'tr'
+          ? `Röle R${relay.index + 1} ${nextOnline ? 'çevrimiçi' : 'çevrimdışı'} yapıldı`
+          : `Relay R${relay.index + 1} switched ${nextOnline ? 'online' : 'offline'}`
       );
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Failed to toggle relay state');
@@ -341,7 +363,12 @@ export const App: React.FC = () => {
         relays: res.relays.length > 0 ? res.relays : prev.relays,
         session: prev.session ? { ...prev.session, purge_executed: true } : prev.session,
       }));
-      pushEvent('purge', 'PurgeToken executed — relay shard memory zeroized');
+      pushEvent(
+        'purge',
+        langRef.current === 'tr'
+          ? 'PurgeToken çalıştırıldı — röle parça belleği sıfırlandı'
+          : 'PurgeToken executed — relay shard memory zeroized'
+      );
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Failed to purge relays');
     } finally {
@@ -367,7 +394,9 @@ export const App: React.FC = () => {
       }));
       pushEvent(
         'slash',
-        `FairSwap slash verified on chunk #${result.corrupted_chunk_idx} (-${result.slashed_collateral})`
+        langRef.current === 'tr'
+          ? `FairSwap ceza kanıtı doğrulandı: parça #${result.corrupted_chunk_idx} (-${result.slashed_collateral})`
+          : `FairSwap slash verified on chunk #${result.corrupted_chunk_idx} (-${result.slashed_collateral})`
       );
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Fraud proof simulation failed');
@@ -385,7 +414,9 @@ export const App: React.FC = () => {
       setAuditResult(result);
       pushEvent(
         result.valid ? 'ok' : 'slash',
-        `ZK verification ${result.valid ? 'passed' : 'failed'} (Groth16=${String(result.groth16_snark_valid)})`
+        langRef.current === 'tr'
+          ? `ZK doğrulaması ${result.valid ? 'geçti' : 'başarısız'} (Groth16=${String(result.groth16_snark_valid)})`
+          : `ZK verification ${result.valid ? 'passed' : 'failed'} (Groth16=${String(result.groth16_snark_valid)})`
       );
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'ZK audit verification failed');
@@ -474,7 +505,11 @@ export const App: React.FC = () => {
             >
               <span
                 className={`h-2 w-2 rounded-full ${
-                  systemState.backend_online ? 'bg-ok' : 'bg-err'
+                  systemState.backend_online
+                    ? 'bg-ok'
+                    : wsStatus === 'connecting' && !apiError
+                      ? 'bg-warn'
+                      : 'bg-err'
                 } ${wsStatus === 'connected' && systemState.backend_online ? 'animate-pulse' : ''}`}
               />
               {isRefreshing && <RefreshCw className="h-3 w-3 animate-spin" />}
