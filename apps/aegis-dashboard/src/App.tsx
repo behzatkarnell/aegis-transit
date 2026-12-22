@@ -1,14 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  AlertCircle,
-  ArrowLeftRight,
-  BookOpen,
-  Menu,
-  Network,
-  RefreshCw,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import { AlertCircle, Moon, RefreshCw, Sun, X } from 'lucide-react';
 import {
   aegisApi,
   ApiError,
@@ -16,15 +7,13 @@ import {
   buildWsUrl,
   createDefaultTimeline,
 } from './api/client';
-import { Tab1TransferStudio } from './components/Tab1TransferStudio';
-import { Tab2SwarmTopology } from './components/Tab2SwarmTopology';
-import { Tab3LedgerFairSwap } from './components/Tab3LedgerFairSwap';
-import { Tab4ZkAuditor } from './components/Tab4ZkAuditor';
 import type {
   QuickScenarioKind,
   SimTelemetryEvent,
-} from './components/TransitCanvasSim';
-import { translations } from './i18n/translations';
+} from './components/NetworkCanvas';
+import { SendView } from './components/SendView';
+import { SimulationView } from './components/SimulationView';
+import { VerifyView } from './components/VerifyView';
 import type {
   AegisSystemState,
   AuditVerifyResult,
@@ -32,10 +21,13 @@ import type {
   RelayNodeState,
   StartTransferRequest,
   TabId,
+  ThemeMode,
   WsServerEvent,
   ZkDeliveryProof,
 } from './types/aegis';
 import { truncateHash } from './utils/cryptoFormat';
+
+const THEME_STORAGE_KEY = 'aegis-theme';
 
 const INITIAL_STATE: AegisSystemState = {
   backend_online: false,
@@ -48,6 +40,27 @@ const INITIAL_STATE: AegisSystemState = {
   last_fraud_proof: null,
   zkp_certificate: null,
 };
+
+const TAB_LABELS: Record<Language, Record<TabId, string>> = {
+  tr: {
+    send: 'Gönder',
+    simulate: 'Simülasyon',
+    verify: 'Doğrula',
+  },
+  en: {
+    send: 'Send',
+    simulate: 'Simulation',
+    verify: 'Verify',
+  },
+};
+
+function getInitialTheme(): ThemeMode {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
 
 function formatClockNow(): string {
   const d = new Date();
@@ -69,36 +82,37 @@ function buildSyntheticPayloadBase64(byteLen: number): string {
 
 const BrandMark: React.FC = () => (
   <svg
-    width="24"
-    height="24"
+    width="22"
+    height="22"
     viewBox="0 0 24 24"
     fill="none"
     aria-hidden="true"
-    className="shrink-0"
+    className="shrink-0 text-ink"
   >
     <rect
-      x="1.5"
-      y="1.5"
-      width="21"
-      height="21"
+      x="1.75"
+      y="1.75"
+      width="20.5"
+      height="20.5"
       rx="6"
-      stroke="rgba(255,255,255,0.16)"
-      strokeWidth="1.2"
+      stroke="currentColor"
+      strokeOpacity="0.16"
+      strokeWidth="1.25"
     />
     <path
-      d="M12 5.5L17.5 12L12 18.5L6.5 12L12 5.5Z"
-      stroke="#FAFAFA"
-      strokeWidth="1.4"
+      d="M12 5.75L17.25 12L12 18.25L6.75 12L12 5.75Z"
+      stroke="currentColor"
+      strokeWidth="1.45"
       strokeLinejoin="round"
     />
-    <circle cx="12" cy="12" r="2" fill="#10B981" />
+    <circle cx="12" cy="12" r="2" className="fill-ok" />
   </svg>
 );
 
 export const App: React.FC = () => {
   const [lang, setLang] = useState<Language>('tr');
-  const [activeTab, setActiveTab] = useState<TabId>('studio');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [activeTab, setActiveTab] = useState<TabId>('send');
   const [systemState, setSystemState] = useState<AegisSystemState>(INITIAL_STATE);
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
 
@@ -125,8 +139,6 @@ export const App: React.FC = () => {
   const reconnectTimerRef = useRef<number | null>(null);
   const reconnectDelayRef = useRef<number>(1500);
 
-  const t = translations[lang];
-
   const pushEvent = useCallback((level: SimTelemetryEvent['level'], message: string) => {
     setSimEvents((prev) => [
       { id: `${Date.now()}-${Math.random()}`, ts: formatClockNow(), level, message },
@@ -137,6 +149,20 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Storage unavailable
+    }
+  }, [theme]);
 
   const fetchStatus = useCallback(async () => {
     setIsRefreshing(true);
@@ -368,310 +394,203 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleOpenZkpInAuditor = (cert: ZkDeliveryProof) => {
+  const handleOpenZkpInVerify = (cert: ZkDeliveryProof) => {
     setPreloadedZkp(cert);
-    setActiveTab('auditor');
-  };
-
-  const selectTab = (tabId: TabId) => {
-    setActiveTab(tabId);
-    setMobileMenuOpen(false);
+    setActiveTab('verify');
   };
 
   const simBusy =
     isSubmittingTransfer || isMutatingRelays || isSimulatingFraud || activeScenario !== null;
 
-  const navItems: Array<{
-    id: TabId;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [
-    { id: 'studio', label: t.tabs.studio, icon: ArrowLeftRight },
-    { id: 'swarm', label: t.tabs.swarm, icon: Network },
-    { id: 'ledger', label: t.tabs.ledger, icon: BookOpen },
-    { id: 'auditor', label: t.tabs.auditor, icon: ShieldCheck },
+  const tabs: Array<{ id: TabId; label: string }> = [
+    { id: 'send', label: TAB_LABELS[lang].send },
+    { id: 'simulate', label: TAB_LABELS[lang].simulate },
+    { id: 'verify', label: TAB_LABELS[lang].verify },
   ];
 
-  const wsTitle =
-    wsStatus === 'connected'
-      ? t.wsConnected
-      : wsStatus === 'connecting'
-        ? t.wsConnecting
-        : t.wsOffline;
+  const statusTitle =
+    lang === 'tr'
+      ? `${systemState.backend_online ? 'Backend çevrimiçi' : 'Backend çevrimdışı'} · WS: ${wsStatus} (Yenilemek için tıklayın)`
+      : `${systemState.backend_online ? 'Backend online' : 'Backend offline'} · WS: ${wsStatus} (Click to refresh)`;
 
-  const renderStatusFooter = () => (
-    <div className="space-y-3 border-t border-white/[0.06] pt-4">
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className={`h-2 w-2 shrink-0 rounded-full ${
-              systemState.backend_online ? 'bg-emerald-400' : 'bg-rose-400'
-            }`}
-          />
-          <span className="truncate font-medium text-zinc-200">
-            {systemState.backend_online ? t.backendOnline : t.backendOffline}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5" title={wsTitle}>
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              wsStatus === 'connected'
-                ? 'bg-emerald-400'
-                : wsStatus === 'connecting'
-                  ? 'bg-amber-400'
-                  : 'bg-zinc-600'
-            }`}
-          />
-          <span className="text-[11px] text-zinc-500">WS</span>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg bg-zinc-900 p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setLang('tr')}
-            className={`rounded-md px-2.5 py-1 font-medium transition ${
-              lang === 'tr' ? 'bg-[#18181B] text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
-            }`}
-          >
-            TR
-          </button>
-          <button
-            type="button"
-            onClick={() => setLang('en')}
-            className={`rounded-md px-2.5 py-1 font-medium transition ${
-              lang === 'en' ? 'bg-[#18181B] text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
-            }`}
-          >
-            EN
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => void fetchStatus()}
-          disabled={isRefreshing}
-          title={t.refreshStatus}
-          aria-label={t.refreshStatus}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#111113] px-2.5 py-1.5 text-xs text-zinc-400 transition hover:text-zinc-100 disabled:opacity-40"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-          <span>{t.refreshStatus}</span>
-        </button>
-      </div>
-    </div>
-  );
+  const themeToggleLabel =
+    theme === 'dark'
+      ? lang === 'tr'
+        ? 'Açık temaya geç'
+        : 'Switch to light theme'
+      : lang === 'tr'
+        ? 'Koyu temaya geç'
+        : 'Switch to dark theme';
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex flex-col lg:flex-row">
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-white/[0.08] lg:bg-[#09090B] lg:sticky lg:top-0 lg:h-screen lg:px-4 lg:py-6">
-        <div className="space-y-8">
-          {/* Brand */}
-          <div className="flex items-center gap-3 px-2">
+    <div className="min-h-screen bg-canvas text-ink">
+      {/* Crisp Sticky Top Header */}
+      <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-8">
+          {/* Left: Brand */}
+          <div className="flex items-center gap-2.5">
             <BrandMark />
-            <div className="min-w-0">
-              <div className="text-sm font-semibold tracking-tight text-zinc-100">
-                {t.appName}
-              </div>
-              <div className="text-[11px] text-zinc-500">{t.appTagline}</div>
-            </div>
-          </div>
-
-          {/* Navigation */}
-          <nav className="space-y-1" aria-label="Main navigation">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectTab(item.id)}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
-                    isActive
-                      ? 'bg-white/[0.07] text-zinc-100'
-                      : 'text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
-                  }`}
-                >
-                  <Icon
-                    className={`h-4 w-4 shrink-0 ${
-                      isActive ? 'text-zinc-100' : 'text-zinc-500'
-                    }`}
-                  />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {renderStatusFooter()}
-      </aside>
-
-      {/* Mobile Collapsible Top Bar */}
-      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#09090B]/95 backdrop-blur lg:hidden">
-        <div className="flex items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <BrandMark />
-            <span className="text-sm font-semibold tracking-tight text-zinc-100">
-              {t.appName}
+            <span className="text-[15px] font-semibold tracking-tight text-ink">
+              AegisTransit
             </span>
-            <span
-              className={`h-2 w-2 rounded-full ${
-                systemState.backend_online ? 'bg-emerald-400' : 'bg-rose-400'
-              }`}
-              title={systemState.backend_online ? t.backendOnline : t.backendOffline}
-            />
           </div>
 
-          <div className="flex items-center gap-2">
+          {/* Center: 3-Tab Pill Segmented Control */}
+          <nav
+            aria-label="Primary navigation"
+            className="order-3 flex w-full justify-center sm:order-2 sm:w-auto"
+          >
+            <div className="inline-flex items-center rounded-full border border-line bg-subtle p-1">
+              {tabs.map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`rounded-full px-4 py-1 text-[13px] font-medium transition-all ${
+                      isActive
+                        ? 'bg-surface text-ink shadow-sm'
+                        : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+
+          {/* Right: Status Refresh, TR/EN, Theme Toggle */}
+          <div className="order-2 flex items-center gap-2 sm:order-3">
             <button
               type="button"
               onClick={() => void fetchStatus()}
               disabled={isRefreshing}
-              aria-label={t.refreshStatus}
-              className="rounded-lg border border-white/[0.08] bg-[#111113] p-2 text-zinc-400 hover:text-zinc-100 disabled:opacity-40"
+              title={statusTitle}
+              aria-label={statusTitle}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-xs text-muted transition hover:border-ink/25 hover:text-ink disabled:opacity-50"
             >
-              <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  systemState.backend_online ? 'bg-ok' : 'bg-err'
+                } ${wsStatus === 'connected' && systemState.backend_online ? 'animate-pulse' : ''}`}
+              />
+              {isRefreshing && <RefreshCw className="h-3 w-3 animate-spin" />}
             </button>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Toggle navigation"
-              className="rounded-lg border border-white/[0.08] bg-[#111113] p-2 text-zinc-200"
+
+            <div
+              className="inline-flex h-8 items-center rounded-full border border-line bg-subtle p-0.5 text-[11px] font-medium"
+              role="group"
+              aria-label="Language"
             >
-              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-            </button>
-          </div>
-        </div>
-
-        {mobileMenuOpen && (
-          <div className="border-t border-white/[0.06] bg-[#09090B] px-4 py-4 space-y-4">
-            <nav className="space-y-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => selectTab(item.id)}
-                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
-                      isActive
-                        ? 'bg-white/[0.07] text-zinc-100'
-                        : 'text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-
-            {renderStatusFooter()}
-          </div>
-        )}
-      </header>
-
-      {/* Main Scrollable Canvas */}
-      <main className="flex-1 min-w-0">
-        <div className="mx-auto max-w-5xl space-y-6 px-6 py-8">
-          {/* Error Banner */}
-          {apiError && (
-            <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-500/25 bg-rose-500/[0.06] px-4 py-3 text-xs">
-              <div className="flex items-start gap-2.5">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-                <div>
-                  <div className="font-medium text-rose-400">{t.backendErrorTitle}</div>
-                  <div className="mt-0.5 font-mono text-zinc-200">{apiError}</div>
-                  <div className="mt-1 text-zinc-400">{t.backendHint}</div>
-                </div>
-              </div>
               <button
                 type="button"
-                onClick={() => setApiError(null)}
-                className="rounded p-1 text-zinc-400 hover:text-zinc-100"
-                aria-label="Dismiss error"
+                onClick={() => setLang('tr')}
+                className={`rounded-full px-2.5 py-1 transition ${
+                  lang === 'tr' ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink'
+                }`}
               >
-                <X className="h-4 w-4" />
+                TR
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                className={`rounded-full px-2.5 py-1 transition ${
+                  lang === 'en' ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink'
+                }`}
+              >
+                EN
               </button>
             </div>
-          )}
 
-          {/* Crisp Single-Line Active Session Strip on Operational Tabs */}
-          {activeTab !== 'auditor' && systemState.session && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-[#111113] px-4 py-2.5 text-xs">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
-                <span className="font-medium text-zinc-200">
-                  {systemState.session.routing_mode === 'DirectQuic'
-                    ? t.studio.directQuic
-                    : t.studio.blindSwarm}
-                </span>
-                <span className="font-mono text-zinc-500">
-                  {truncateHash(systemState.session.session_id, 8, 6)}
-                </span>
-              </div>
-
-              {systemState.settlement && (
-                <span className="rounded-md bg-[#18181B] px-2.5 py-0.5 font-medium text-zinc-300">
-                  {t.ledger.settlementLabels[systemState.settlement.status]}
-                </span>
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              title={themeToggleLabel}
+              aria-label={themeToggleLabel}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface text-muted transition hover:border-ink/25 hover:text-ink"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" />
               )}
-            </div>
-          )}
-
-          {/* Tab Views */}
-          {activeTab === 'studio' && (
-            <Tab1TransferStudio
-              t={t}
-              systemState={systemState}
-              isSubmitting={isSubmittingTransfer}
-              onStartTransfer={handleStartTransfer}
-              onOpenZkpInAuditor={handleOpenZkpInAuditor}
-            />
-          )}
-
-          {activeTab === 'swarm' && (
-            <Tab2SwarmTopology
-              t={t}
-              systemState={systemState}
-              events={simEvents}
-              isSimBusy={simBusy}
-              activeScenario={activeScenario}
-              isMutatingRelays={isMutatingRelays}
-              onQuickScenario={handleQuickScenario}
-              onToggleRelay={handleToggleRelay}
-              onPurgeRelays={handlePurgeRelays}
-            />
-          )}
-
-          {activeTab === 'ledger' && (
-            <Tab3LedgerFairSwap
-              t={t}
-              lang={lang}
-              systemState={systemState}
-              isSimulatingFraud={isSimulatingFraud}
-              onSimulateFraud={handleSimulateFraud}
-            />
-          )}
-
-          {activeTab === 'auditor' && (
-            <Tab4ZkAuditor
-              t={t}
-              lang={lang}
-              recentCertificate={systemState.zkp_certificate ?? null}
-              preloadedCertificate={preloadedZkp}
-              auditResult={auditResult}
-              isVerifying={isVerifyingAudit}
-              onVerifyAudit={handleVerifyAudit}
-            />
-          )}
+            </button>
+          </div>
         </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-5xl space-y-6 px-5 py-8 sm:px-8">
+        {apiError && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-xl border border-err/25 bg-err/10 px-4 py-3 text-xs"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-err" />
+              <div>
+                <div className="font-medium text-err">
+                  {lang === 'tr' ? 'Backend Bağlantı Hatası' : 'Backend Connection Error'}
+                </div>
+                <div className="mt-0.5 font-mono text-ink">{apiError}</div>
+                <div className="mt-1 text-muted">
+                  {lang === 'tr'
+                    ? 'AegisTransit sunucusunun çalıştığını ve /api uç noktalarının erişilebilir olduğunu doğrulayın.'
+                    : 'Verify that the AegisTransit server is running and /api endpoints are reachable.'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setApiError(null)}
+              className="rounded p-1 text-muted transition hover:bg-ink/10 hover:text-ink"
+              aria-label={lang === 'tr' ? 'Hatayı kapat' : 'Dismiss error'}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'send' && (
+          <SendView
+            lang={lang}
+            systemState={systemState}
+            isSubmitting={isSubmittingTransfer}
+            onStartTransfer={handleStartTransfer}
+            onOpenZkpInVerify={handleOpenZkpInVerify}
+          />
+        )}
+
+        {activeTab === 'simulate' && (
+          <SimulationView
+            lang={lang}
+            theme={theme}
+            systemState={systemState}
+            events={simEvents}
+            isSimBusy={simBusy}
+            activeScenario={activeScenario}
+            isMutatingRelays={isMutatingRelays}
+            onQuickScenario={handleQuickScenario}
+            onToggleRelay={handleToggleRelay}
+            onPurgeRelays={handlePurgeRelays}
+          />
+        )}
+
+        {activeTab === 'verify' && (
+          <VerifyView
+            lang={lang}
+            systemState={systemState}
+            preloadedCertificate={preloadedZkp}
+            auditResult={auditResult}
+            isVerifying={isVerifyingAudit}
+            isSimulatingFraud={isSimulatingFraud}
+            onVerifyAudit={handleVerifyAudit}
+            onSimulateFraud={handleSimulateFraud}
+          />
+        )}
       </main>
     </div>
   );

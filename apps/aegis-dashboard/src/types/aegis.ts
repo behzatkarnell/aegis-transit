@@ -1,6 +1,8 @@
 export type Language = 'tr' | 'en';
 
-export type TabId = 'studio' | 'swarm' | 'ledger' | 'auditor';
+export type ThemeMode = 'dark' | 'light';
+
+export type TabId = 'send' | 'simulate' | 'verify';
 
 export type RoutingMode = 'DirectQuic' | 'BlindRelaySwarm';
 
